@@ -114,10 +114,12 @@ public struct Standing: Identifiable, Hashable, Sendable {
     public let territories: Int
     public let armies: Int
     /// Territories held per continent, in board order, omitting zeros.
-    public let perContinent: [(name: String, count: Int)]
+    public let perContinent: [Holding]
 
-    public static func == (l: Standing, r: Standing) -> Bool { l.faction == r.faction && l.territories == r.territories && l.armies == r.armies }
-    public func hash(into h: inout Hasher) { h.combine(faction); h.combine(territories); h.combine(armies) }
+    public struct Holding: Hashable, Sendable {
+        public let name: String
+        public let count: Int
+    }
 }
 
 public extension Scenario {
@@ -126,9 +128,9 @@ public extension Scenario {
         factions.compactMap { f in
             let held = territories.filter { $0.owner == f.id }
             guard !held.isEmpty else { return nil }
-            let per = continents.compactMap { c -> (String, Int)? in
+            let per = continents.compactMap { c -> Standing.Holding? in
                 let n = held.filter { $0.continent == c.id }.count
-                return n > 0 ? (c.subtitle.isEmpty ? c.name : c.subtitle, n) : nil
+                return n > 0 ? Standing.Holding(name: c.subtitle.isEmpty ? c.name : c.subtitle, count: n) : nil
             }
             return Standing(faction: f, territories: held.count, armies: held.reduce(0) { $0 + $1.armies }, perContinent: per)
         }

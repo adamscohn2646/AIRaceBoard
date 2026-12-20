@@ -26,18 +26,39 @@ public struct ScenarioStore: Sendable {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    public enum StoreError: Error, Equatable, LocalizedError {
+        case builtInReadOnly, badID(String)
+        public var errorDescription: String? {
+            switch self {
+            case .builtInReadOnly: "Scenarios from the PDF are read-only. Save a copy instead."
+            case let .badID(id): "“\(id)” can't be used as a scenario id. Use letters, digits, - and _."
+            }
+        }
+    }
+
+    /// Ids become file names, so only plain characters are allowed: no "/", "..", or hidden files.
+    public static func isSafeID(_ id: String) -> Bool {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        return !id.isEmpty && id.count <= 128 && id.unicodeScalars.allSatisfy(allowed.contains)
+    }
+
     public func save(_ s: Scenario) throws {
-        precondition(!Self.isBuiltIn(s.id), "built-in scenarios are read-only")
+        guard !Self.isBuiltIn(s.id) else { throw StoreError.builtInReadOnly }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Self.encode(s).write(to: url(s.id), options: .atomic)
     }
 
     public func delete(_ id: String) throws {
-        let u = url(id)
+        guard !Self.isBuiltIn(id) else { throw StoreError.builtInReadOnly }
+        let u = try url(id)
         if FileManager.default.fileExists(atPath: u.path) { try FileManager.default.removeItem(at: u) }
     }
 
-    func url(_ id: String) -> URL { directory.appending(path: "\(id).json") }
+    /// The file for an id, always directly inside `directory`.
+    func url(_ id: String) throws -> URL {
+        guard Self.isSafeID(id) else { throw StoreError.badID(id) }
+        return directory.appending(path: "\(id).json")
+    }
 
     public static func encode(_ s: Scenario) throws -> Data {
         let e = JSONEncoder()

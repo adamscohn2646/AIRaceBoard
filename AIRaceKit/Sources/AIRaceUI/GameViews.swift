@@ -88,7 +88,6 @@ struct AggressionSlider: View {
 /// The game table: board plus the turn panel.
 struct GameView: View {
     @Environment(Library.self) private var library
-    @Environment(\.dismiss) private var dismiss
     @Bindable var game: GameController
     @State private var overview = false
     @State private var confirmAbandon = false
@@ -105,7 +104,7 @@ struct GameView: View {
                     .background(Theme.panel)
             }
         }
-        .background(Theme.background)
+        .background(Theme.page)
         .navigationTitle("Round \(game.state.round)")
         .toolbar {
             ToolbarItemGroup {
@@ -115,13 +114,15 @@ struct GameView: View {
         }
         .sheet(isPresented: $overview) {
             NavigationStack {
-                ScenarioOverview(scenario: game.board).padding().background(Theme.background)
+                ScenarioOverview(scenario: game.board).padding().background(Theme.page)
                     .toolbar { Button("Done") { overview = false } }
             }
+            #if os(macOS)
             .frame(minWidth: 700, minHeight: 600)
+            #endif
         }
         .confirmationDialog("Abandon this game? The saved game is deleted.", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon game", role: .destructive) { library.abandonGame(); dismiss() }
+            Button("Abandon game", role: .destructive) { library.abandonGame() }
         }
     }
 }
@@ -178,7 +179,7 @@ struct TurnPanel: View {
             if let f = game.selected, let t = game.target {
                 Text("\(game.name(f)) (\(s.armies[f])) attacks \(game.name(t)) (\(s.armies[t]))").font(.callout)
                 Picker("Dice", selection: $game.dice) {
-                    ForEach(1...max(1, min(3, s.armies[f] - 1)), id: \.self) { Text("\($0) dice").tag($0) }
+                    ForEach(1...max(1, min(3, s.armies[f] - 1)), id: \.self) { Text($0 == 1 ? "1 die" : "\($0) dice").tag($0) }
                 }.pickerStyle(.segmented)
                 HStack {
                     Button("Roll") { game.roll() }.buttonStyle(.borderedProminent)
@@ -236,11 +237,17 @@ struct TurnPanel: View {
                     }
                 }
                 if s.mustTrade { Text("Five or more cards: you must trade a set.").font(.caption).foregroundStyle(Theme.accent) }
-                ForEach(Array(s.sets().prefix(3).enumerated()), id: \.offset) { _, set in
-                    Button("Trade \(set.map { hand[$0].kind.title }.joined(separator: " + "))") { game.trade(set) }
+                // Every distinct trade, those that earn +2 on a territory you hold first.
+                ForEach(s.tradeOptions(), id: \.self) { set in
+                    Button(tradeLabel(set)) { game.trade(set) }
                 }
             }
         }
+    }
+
+    private func tradeLabel(_ set: [Int]) -> String {
+        let kinds = set.map { s.player.cards[$0].kind.title }.joined(separator: " + ")
+        return "Trade " + kinds + (s.tradeBonus(set).map { " (+2 on \(game.name($0)))" } ?? "")
     }
 
     private var computerControls: some View {

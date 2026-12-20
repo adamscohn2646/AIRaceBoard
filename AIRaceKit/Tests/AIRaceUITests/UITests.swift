@@ -9,7 +9,7 @@ import AIRaceCore
 
     func humanGame() -> GameController {
         let setup = cash.factions.map { PlayerSetup(factionID: $0.id, controller: $0.id == "anthropic" ? .human : .computer) }
-        let c = GameController(GameState(scenario: cash, setup: setup, seed: 4))
+        let c = GameController(GameState(scenario: cash, setup: setup, seed: 4), saveURL: nil)
         c.paused = true
         return c
     }
@@ -43,7 +43,7 @@ import AIRaceCore
         let c = humanGame()
         var g = c.state
         g.players[g.current].cards = [Card(territory: nil, kind: .talent), Card(territory: nil, kind: .compute), Card(territory: nil, kind: .capital)]
-        let c2 = GameController(g); c2.paused = true
+        let c2 = GameController(g, saveURL: nil); c2.paused = true
         let set = c2.state.sets().first!
         c2.trade(set)
         #expect(c2.state.reinforcements == 3 + 4 && c2.state.player.cards.isEmpty && c2.message == nil)
@@ -62,7 +62,7 @@ import AIRaceCore
     }
 
     @Test func computerPlaysInstantlyToTheEnd() async throws {
-        let c = GameController(GameState(scenario: cash, setup: [], seed: 9))
+        let c = GameController(GameState(scenario: cash, setup: [], seed: 9), saveURL: nil)
         c.pace = 0
         for _ in 0..<600 where !c.state.isOver { try await Task.sleep(for: .milliseconds(20)) }
         #expect(c.state.isOver)
@@ -81,6 +81,78 @@ import AIRaceCore
 
     @Test func colorHexRoundTrips() {
         #expect(Color(hex: "#CC6B3D").hex == "#CC6B3D")
+        #expect(Color(hex: "#F00").hex == "#FF0000")
+        #expect(Color(hex: "#FF000080").hex == "#FF0000")
+        #expect(Color(hex: "nonsense").hex == "#9AA3AE")
+    }
+
+    /// A stopped computer task must not save afterwards, or clear the handle of the task that replaced it.
+    @Test func stoppedComputerTaskStaysStopped() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "airace-race-\(UUID()).json")
+        defer { GameSave.clear(at: url) }
+        let c = GameController(GameState(scenario: cash, setup: [], seed: 2), saveURL: url)
+        c.pace = 0.5
+        try await Task.sleep(for: .milliseconds(50))
+        c.stop()
+        GameSave.clear(at: url)
+        c.selected = 0; c.target = 1
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(!FileManager.default.fileExists(atPath: url.path))  // abandoned games stay deleted
+        #expect(c.selected == 0 && c.target == 1)
+        // Restart, then stop again while the first task is still waking up: the second stop must hold.
+        c.paused = false
+        try await Task.sleep(for: .milliseconds(30))
+        c.stop()
+        let moves = c.state.log.count
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(c.state.log.count == moves)
+    }
+
+    /// During paced computer turns the ring marks only the territory being moved into.
+    @Test func computerRingClearsAfterTheMove() async throws {
+        let c = GameController(GameState(scenario: cash, setup: [], seed: 5), saveURL: nil)
+        c.pace = 0.01
+        var sawRing = false
+        for _ in 0..<300 {
+            try await Task.sleep(for: .milliseconds(3))
+            if case let .occupy(_, to, _) = c.state.phase { sawRing = sawRing || c.target == to }
+            else { #expect(c.target == nil) }
+        }
+        c.stop()
+        #expect(sawRing || !c.state.log.contains { $0.text.contains(" took ") })   // any conquest showed its ring
+    }
+
+    @Test func continentCardNamesAMonopoly() {
+        #expect(ContinentCard(scenario: cash, continent: cash.continent("australia")!).holdersLine == "Held by Musk (4)")
+        #expect(ContinentCard(scenario: cash, continent: cash.continent("north-america")!).holdersLine.hasPrefix("Contested: Nvidia 4"))
+    }
+
+    @Test func invalidBoardsStillRender() {
+        var dup = cash; dup.territories[1].id = dup.territories[0].id; dup.factions[1].id = dup.factions[0].id
+        var flat = cash; flat.width = 0; flat.height = 0
+        for s in [dup, flat] {
+            #expect(Exporter.png(BoardCard(scenario: s), width: 600) != nil)
+            #expect(Exporter.png(ContinentCard(scenario: s, continent: s.continents[0]), width: 400) != nil)
+        }
+    }
+
+    /// A continent with a single territory still gets its blob behind the token.
+    @Test func singleTerritoryContinentHasAHull() throws {
+        var s = cash
+        s.width = 400; s.height = 400
+        s.continents = [Continent(id: "solo", name: "", subtitle: "", bonus: 1, labelX: 0, labelY: 0)]
+        s.territories = [Territory(id: "x", name: "", continent: "solo", x: 200, y: 200, owner: "anthropic", armies: 1)]
+        s.links = []
+        let r = ImageRenderer(content: BoardCanvas(scenario: s).frame(width: 400, height: 400))
+        r.scale = 1
+        let img = try #require(r.cgImage)
+        let ctx = try #require(CGContext(data: nil, width: 400, height: 400, bitsPerComponent: 8, bytesPerRow: 1600,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: 400, height: 400))
+        let px = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        func rgb(_ x: Int, _ y: Int) -> [UInt8] { let i = (y * 400 + x) * 4; return [px[i], px[i + 1], px[i + 2]] }
+        #expect(rgb(240, 200) == [0x23, 0x2B, 0x36])          // hull colour 40 points right of the centre
+        #expect(rgb(330, 200) == [0x1A, 0x20, 0x29])          // board colour outside the blob
     }
 }
 
@@ -90,7 +162,8 @@ import SwiftUI
 @MainActor @Suite struct LibraryOps {
     func temp() -> (Library, URL) {
         let dir = FileManager.default.temporaryDirectory.appending(path: "airace-lib-\(UUID())")
-        return (Library(store: ScenarioStore(directory: dir)), dir)
+        // Tests never touch the real autosave: the game slot lives in the temp folder too.
+        return (Library(store: ScenarioStore(directory: dir.appending(path: "Scenarios")), saveURL: dir.appending(path: "savedgame.json")), dir)
     }
 
     @Test func builtInsAreNeverOverwritten() {
@@ -117,5 +190,33 @@ import SwiftUI
         #expect(lib.importScenario(from: file) == nil && lib.error != nil)
         lib.delete(copy); lib.delete("cash")
         #expect(lib.mine.map(\.id) == [imported] && lib.scenario("cash") != nil)
+    }
+
+    /// An imported id that is a path gets a fresh id and lands inside the scenarios folder.
+    @Test func importCannotEscapeTheScenariosFolder() throws {
+        let (lib, dir) = temp(); defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let sentinel = dir.appending(path: "savedgame.json")
+        try Data("ORIGINAL".utf8).write(to: sentinel)
+        var s = lib.scenario("cash")!; s.id = "../savedgame"
+        let file = dir.appending(path: "evil.json")
+        try ScenarioStore.encode(s).write(to: file)
+        let id = try #require(lib.importScenario(from: file))
+        #expect(id != "../savedgame" && ScenarioStore.isSafeID(id))
+        #expect(try String(contentsOf: sentinel, encoding: .utf8) == "ORIGINAL")
+        #expect(FileManager.default.fileExists(atPath: dir.appending(path: "Scenarios/\(id).json").path))
+    }
+
+    /// The library's game slot is the one it was given, so tests never overwrite a real saved game.
+    @Test func libraryUsesItsOwnSaveSlot() throws {
+        let (lib, dir) = temp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let cash = lib.scenario("cash")!
+        lib.startGame(cash, setup: cash.factions.map { PlayerSetup(factionID: $0.id, controller: .human) }, seed: 1, shuffle: false)
+        #expect(FileManager.default.fileExists(atPath: dir.appending(path: "savedgame.json").path))
+        let again = Library(store: lib.store, saveURL: dir.appending(path: "savedgame.json"))
+        #expect(again.game != nil)
+        lib.abandonGame()
+        #expect(!FileManager.default.fileExists(atPath: dir.appending(path: "savedgame.json").path))
+        again.game?.stop()
     }
 }

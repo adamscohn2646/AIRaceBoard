@@ -15,9 +15,12 @@ final class GameController {
     var pace = 0.25
     var paused = false { didSet { if !paused { runComputer() } } }
     private var task: Task<Void, Never>?
+    /// Where autosaves go; nil turns autosave off (tests).
+    let saveURL: URL?
 
-    init(_ state: GameState) {
+    init(_ state: GameState, saveURL: URL? = GameSave.url) {
         self.state = state
+        self.saveURL = saveURL
         runComputer()
     }
 
@@ -120,23 +123,30 @@ final class GameController {
         task = Task { [weak self] in
             while let self, !Task.isCancelled, !self.paused, !self.state.isOver, self.state.player.controller == .computer {
                 let turn = (self.state.round, self.state.current)
-                defer { if turn != (self.state.round, self.state.current) { self.save() } }
+                defer { if turn != (self.state.round, self.state.current) && !Task.isCancelled { self.save() } }
                 if self.pace > 0 {
                     ComputerPlayer.step(&self.state)
-                    if case let .occupy(_, to, _) = self.state.phase { self.target = to }
+                    // Ring the territory being moved into; clear it once the move is made.
+                    if case let .occupy(_, to, _) = self.state.phase { self.target = to } else { self.target = nil }
                     try? await Task.sleep(for: .seconds(self.pace))
                 } else {
                     ComputerPlayer.playTurn(&self.state)
                     await Task.yield()
                 }
             }
-            self?.selected = nil; self?.target = nil
-            self?.task = nil
-            self?.save()
+            // A cancelled task was stopped on purpose (game abandoned or replaced): it must not save or
+            // clear the handle of a newer task.
+            guard !Task.isCancelled, let self else { return }
+            self.selected = nil; self.target = nil
+            self.task = nil
+            self.save()
         }
     }
 
     func stop() { task?.cancel(); task = nil }
 
-    func save() { try? GameSave.write(state) }
+    func save() {
+        guard let saveURL else { return }
+        try? GameSave.write(state, to: saveURL)
+    }
 }

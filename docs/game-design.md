@@ -39,25 +39,26 @@ All three use the original 42 territories, their names, and the 83 classic borde
 - **Move in:** after a capture, move at least as many armies as dice rolled, and at most all but one.
 - **Elimination:** you take the eliminated player's cards. Holding six or more after that forces immediate trades.
 - **Fortify:** one move per turn between two of your territories connected through your own territory. This is the modern path rule; the original Risk rule was adjacent only.
-- **Winning:** be the last non-neutral player standing, or reach the scenario's territory goal, if set. If a round limit is set, the leader by territories, then armies, wins when it runs out.
+- **Winning:** be the last non-neutral player standing, or reach the scenario's territory goal, if set. If a round limit is set, the leader by territories, then armies, wins at the end of that round.
 - **Brands:** labels such as "xAI" on Siam or "Tesla" on Peru show only while the original holder keeps the square.
 
 ## Computer player
 
 Each move is a heuristic: one step at a time, so the UI can animate it.
 - **Reinforce:** stack the border square with the best mix of a valuable target and enemy pressure.
-- **Attack:** go after the square with the best ratio of armies to defenders, weighted by how close it brings you to a whole continent, whether it breaks a rival's monopoly, and whether it finishes off a weak player.
+- **Attack:** go after the square with the best ratio of armies to defenders, weighted by how close it brings you to a whole continent, whether it breaks a rival's monopoly, and whether it finishes off a weak player (neutrals don't count: they hold no cards).
 - **Aggression** runs from 0 (cautious) to 1 (aggressive) and lowers the odds the player needs before attacking.
+- **Cards:** trade when holding four or more, preferring a set that earns the +2 territory bonus.
 - **Move in:** move everything forward unless the square you left is still threatened.
 - **Fortify:** move the largest interior stack to the most pressured border.
 
 ## Monte Carlo
 
-Each game uses seed + index, so any run reproduces exactly on any platform. Games still running at the round cap are scored for the leader and counted separately as cap leads. Statistics:
+Each game uses seed + index, so any run reproduces exactly on any platform. Games still running at the end of the round cap are scored for the leader and counted separately as cap leads. Statistics:
 - win share
 - elimination rate
 - game length histogram
-- mean territories and armies per round, with each finished game's final state carried forward
+- mean territories and armies at the end of each round (round 0 is the starting board), with each finished game's final state carried forward
 - share of all rounds in which each player held each continent's monopoly
 
 ## Not built

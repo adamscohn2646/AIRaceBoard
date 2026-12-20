@@ -18,7 +18,7 @@ public enum ComputerPlayer {
             case .over:
                 return false
             case .reinforce:
-                if let set = g.sets().first, g.mustTrade || g.player.cards.count >= 4 || g.reinforcements == 0 {
+                if let set = g.tradeOptions().first, g.mustTrade || g.player.cards.count >= 4 || g.reinforcements == 0 {
                     try g.trade(set)
                 } else {
                     try g.place(bestPlacement(g), g.reinforcements)
@@ -59,7 +59,8 @@ public enum ComputerPlayer {
         let mine = Double(m.filter { g.owner[$0] == f }.count) / Double(max(1, m.count))
         let bonus = Double(g.scenario.continents[c].bonus)
         let breaks = g.ownsContinent(c, g.owner[t]) ? bonus : 0
-        let weakVictim = g.held(by: g.owner[t]) <= 2 ? 3.0 : 0
+        // Finishing off a rival wins its cards; neutrals hold no cards and never need beating.
+        let weakVictim = !g.scenario.factions[g.owner[t]].isNeutral && g.held(by: g.owner[t]) <= 2 ? 3.0 : 0
         return 1 + mine * mine * bonus + breaks + weakVictim
     }
 
@@ -110,6 +111,6 @@ public enum ComputerPlayer {
 
     /// A throwaway RNG derived from the game's state so heuristics vary between runs but stay reproducible.
     private static func noise(_ g: GameState) -> SeededRNG {
-        SeededRNG(seed: g.rng.state &+ UInt64(g.round &* 7919) &+ UInt64(g.reinforcements))
+        SeededRNG(seed: g.rng.state &+ UInt64(truncatingIfNeeded: g.round &* 7919) &+ UInt64(truncatingIfNeeded: g.reinforcements))
     }
 }

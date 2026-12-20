@@ -13,7 +13,10 @@ public extension Scenario {
         dupes(factions, \.id, "player"); dupes(continents, \.id, "continent"); dupes(territories, \.id, "territory")
         let fids = Set(factions.map(\.id)), cids = Set(continents.map(\.id)), tids = Set(territories.map(\.id))
         if name.trimmingCharacters(in: .whitespaces).isEmpty { issues.append("The scenario needs a name.") }
+        if !(width > 0 && height > 0 && width.isFinite && height.isFinite) { issues.append("The board needs a positive width and height.") }
         if territories.count < 2 { issues.append("A board needs at least two territories.") }
+        if continents.isEmpty { issues.append("A board needs at least one continent.") }
+        for c in continents where c.bonus < 0 { issues.append("\(c.name)'s monopoly bonus can't be negative.") }
         for t in territories {
             if !fids.contains(t.owner) { issues.append("\(t.name) is held by a missing player.") }
             if !cids.contains(t.continent) { issues.append("\(t.name) is in a missing continent.") }

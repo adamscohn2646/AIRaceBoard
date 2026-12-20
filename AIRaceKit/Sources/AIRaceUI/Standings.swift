@@ -36,7 +36,7 @@ struct ContinentCard: View {
         Tile {
             CardTitle(scenario: scenario, title: continent.name)
             Text(continent.subtitle).foregroundStyle(Theme.muted)
-            Text("Contested: " + scenario.holders(of: continent.id).map { "\($0.faction.shortName) \($0.count)" }.joined(separator: ", "))
+            Text(holdersLine)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
             Text("Monopoly rent: +\(continent.bonus) armies a turn").font(.caption).foregroundStyle(Theme.muted)
             VStack(spacing: 0) {
@@ -55,6 +55,15 @@ struct ContinentCard: View {
                 Divider().overlay(Theme.rule)
             }
         }
+    }
+}
+
+extension ContinentCard {
+    /// "Held by Musk (4)" for a monopoly, otherwise "Contested: Nvidia 4, Neutral 2, …".
+    var holdersLine: String {
+        let h = scenario.holders(of: continent.id)
+        if h.count == 1, let only = h.first { return "Held by \(only.faction.shortName) (\(only.count))" }
+        return "Contested: " + h.map { "\($0.faction.shortName) \($0.count)" }.joined(separator: ", ")
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Monte Carlo settings: every faction is played by the computer.
 public struct SimulationConfig: Codable, Hashable, Sendable {
@@ -36,13 +37,14 @@ public struct SimulationResult: Sendable {
     public let eliminations: [Int]
     /// [continent][faction] rounds (summed over all games) in which that faction held the whole continent.
     public let continentHolds: [[Int]]
-    /// Rounds observed across all games: the denominator for `continentHolds`.
+    /// Rounds played across all games (the starting board is not counted): the denominator for `continentHolds`.
     public let roundsObserved: Int
     /// Game length (rounds) → number of games.
     public let lengths: [Int: Int]
-    /// [faction][round-1] mean territories held at the start of that round (games carry their final value forward).
+    /// [faction][round] mean territories held at the end of that round; index 0 is the starting board.
+    /// Games that ended earlier carry their final value forward.
     public let meanTerritories: [[Double]]
-    /// [faction][round-1] mean armies.
+    /// [faction][round] mean armies, like `meanTerritories`.
     public let meanArmies: [[Double]]
 
     /// Factions that took part (non-neutral and holding territory at the start).
@@ -59,35 +61,45 @@ public struct SimulationResult: Sendable {
         var rows = ["faction,outright_wins,cap_leads,win_share,eliminated,mean_final_territories,mean_final_armies"]
         for f in players {
             let fin = meanTerritories[f].last ?? 0, arm = meanArmies[f].last ?? 0
-            rows.append([scenario.factions[f].name.replacingOccurrences(of: ",", with: ";"), "\(outrightWins[f])", "\(capLeads[f])",
+            rows.append([Self.csvField(scenario.factions[f].name), "\(outrightWins[f])", "\(capLeads[f])",
                          String(format: "%.4f", winShare(f)), "\(eliminations[f])", String(format: "%.2f", fin), String(format: "%.2f", arm)]
                 .joined(separator: ","))
         }
         return rows.joined(separator: "\n") + "\n"
     }
+
+    /// RFC 4180: quote a field holding a comma, quote or line break, doubling its quotes.
+    static func csvField(_ s: String) -> String {
+        s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+    }
 }
 
 public enum Simulator {
 
-    /// Plays one all-computer game to the end or the round cap.
+    /// Plays one all-computer game to the end or the round cap. The scenario must pass `validate()`; `run` checks.
     public static func play(_ scenario: Scenario, config: SimulationConfig, index: Int) -> GameSummary {
         let setup = scenario.factions.map { PlayerSetup(factionID: $0.id, controller: .computer, aggression: config.aggression[$0.id] ?? 0.5) }
         var g = GameState(scenario: scenario, setup: setup, seed: config.seed &+ UInt64(index) &* 0x9E37_79B9, shuffleOrder: config.shuffleOrder, logging: false)
+        g.roundLimit = min(scenario.turnLimit ?? .max, max(1, config.maxRounds))
         while !g.isOver {
-            if g.round > config.maxRounds { g.stop(); break }
+            let turn = (g.round, g.current)
             ComputerPlayer.playTurn(&g)
+            // A turn that cannot advance would loop forever; end the game with the leader instead.
+            if !g.isOver && turn == (g.round, g.current) { g.stop() }
         }
         let n = scenario.factions.count
-        return GameSummary(winner: g.winner ?? 0, outcome: g.outcome ?? .turnLimit, rounds: min(g.round, config.maxRounds),
+        return GameSummary(winner: g.winner ?? 0, outcome: g.outcome ?? .turnLimit, rounds: g.round,
                            snapshots: g.snapshots,
                            eliminated: (0..<n).map { f in g.players.contains { $0.faction == f && !$0.alive } })
     }
 
-    /// Runs `config.runs` games across all cores. `progress` receives the number finished so far.
+    /// Runs `config.runs` games across all cores. `progress` receives the number finished so far,
+    /// about 200 times per run at most. An invalid scenario plays no games.
     public static func run(_ scenario: Scenario, config: SimulationConfig,
                            progress: (@Sendable (Int) -> Void)? = nil) async -> SimulationResult {
+        guard scenario.validate().isEmpty, config.runs > 0 else { return aggregate(scenario, config: config, []) }
         let workers = max(1, min(ProcessInfo.processInfo.activeProcessorCount, config.runs))
-        let counter = Counter()
+        let counter = Counter(), every = max(1, config.runs / 200)
         let summaries = await withTaskGroup(of: [GameSummary].self) { group in
             for w in 0..<workers {
                 group.addTask {
@@ -95,8 +107,8 @@ public enum Simulator {
                     for i in stride(from: w, to: config.runs, by: workers) {
                         if Task.isCancelled { break }
                         out.append(play(scenario, config: config, index: i))
-                        let done = await counter.increment()
-                        progress?(done)
+                        let done = counter.increment()
+                        if done % every == 0 || done == config.runs { progress?(done) }
                     }
                     return out
                 }
@@ -113,19 +125,22 @@ public enum Simulator {
         var wins = Array(repeating: 0, count: n), caps = wins, elim = wins
         var holds = Array(repeating: Array(repeating: 0, count: n), count: cn), observed = 0
         var lengths: [Int: Int] = [:]
-        let maxR = max(1, games.map { $0.snapshots.last?.round ?? 1 }.max() ?? 1)
-        var terr = Array(repeating: Array(repeating: 0.0, count: maxR), count: n), arm = terr
+        let maxR = games.map { $0.snapshots.last?.round ?? 0 }.max() ?? 0
+        var terr = Array(repeating: Array(repeating: 0.0, count: maxR + 1), count: n), arm = terr
         for g in games {
             if g.outcome == .turnLimit { caps[g.winner] += 1 } else { wins[g.winner] += 1 }
             for f in 0..<n where g.eliminated[f] { elim[f] += 1 }
-            for s in g.snapshots { for (c, o) in s.monopolies.enumerated() where o >= 0 { holds[c][o] += 1 } }
-            observed += g.snapshots.count
+            for s in g.snapshots where s.round > 0 {
+                observed += 1
+                for (c, o) in s.monopolies.enumerated() where o >= 0 { holds[c][o] += 1 }
+            }
             lengths[g.rounds, default: 0] += 1
             var k = 0
-            for r in 1...maxR {
+            guard !g.snapshots.isEmpty else { continue }
+            for r in 0...maxR {
                 while k + 1 < g.snapshots.count && g.snapshots[k + 1].round <= r { k += 1 }
                 let s = g.snapshots[k]
-                for f in 0..<n { terr[f][r - 1] += Double(s.territories[f]); arm[f][r - 1] += Double(s.armies[f]) }
+                for f in 0..<n { terr[f][r] += Double(s.territories[f]); arm[f][r] += Double(s.armies[f]) }
             }
         }
         let div = Double(max(1, games.count))
@@ -135,7 +150,8 @@ public enum Simulator {
     }
 }
 
-private actor Counter {
-    var value = 0
-    func increment() -> Int { value += 1; return value }
+/// Games finished so far, shared lock-free by the workers.
+private final class Counter: Sendable {
+    private let value = Atomic<Int>(0)
+    func increment() -> Int { value.add(1, ordering: .relaxed).newValue }
 }

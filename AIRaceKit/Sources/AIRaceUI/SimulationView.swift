@@ -4,9 +4,12 @@ import AIRaceCore
 
 /// Monte Carlo: run many all-computer games of a scenario and chart the results.
 struct SimulationView: View {
+    @Environment(Library.self) private var library
     let scenario: Scenario
     @State private var config = SimulationConfig(runs: 500, maxRounds: 60, seed: 1)
     @State private var done = 0
+    /// Games in the run under way (settings can't change it mid-run).
+    @State private var total = 0
     @State private var running: Task<Void, Never>?
     @State private var result: SimulationResult?
     @State private var exportCSV = false
@@ -21,13 +24,13 @@ struct SimulationView: View {
             VStack(alignment: .leading, spacing: 16) {
                 settings
                 if running != nil {
-                    ProgressView(value: Double(done), total: Double(config.runs)) { Text("Played \(done) of \(config.runs) games") }
+                    ProgressView(value: Double(min(done, total)), total: Double(max(1, total))) { Text("Played \(done) of \(total) games") }
                 }
                 if let r = result { SimulationResults(result: r) }
             }
             .padding()
         }
-        .background(Theme.background)
+        .background(Theme.page)
         .navigationTitle("Simulate: \(scenario.name)")
         .toolbar {
             if result != nil {
@@ -36,11 +39,11 @@ struct SimulationView: View {
             }
         }
         // One exporter per view: SwiftUI presents only one fileExporter attached to the same view.
-        .background(Color.clear.fileExporter(isPresented: $exportCSV, document: result.map { ExportFile(data: Data($0.csv().utf8), name: "simulation.csv") },
-                                             contentType: .commaSeparatedText, defaultFilename: "simulation") { _ in })
+        .background(Color.clear.fileExporter(isPresented: $exportCSV, document: exportCSV ? result.map { ExportFile(data: Data($0.csv().utf8), name: "simulation.csv") } : nil,
+                                             contentType: .commaSeparatedText, defaultFilename: "simulation") { library.report($0) })
         .background(Color.clear.fileExporter(isPresented: $exportPNG, document: exportPNG ? result.flatMap { r in
             Exporter.png(Tile { SimulationResults(result: r) }, width: 1100).map { ExportFile(data: $0, name: "simulation.png") } } : nil,
-                                             contentType: .png, defaultFilename: "simulation") { _ in })
+                                             contentType: .png, defaultFilename: "simulation") { library.report($0) })
         .onDisappear { running?.cancel() }
     }
 
@@ -63,6 +66,7 @@ struct SimulationView: View {
                 GridRow { Text("Order"); Toggle("Shuffle turn order each game", isOn: $config.shuffleOrder) }
             }
             .foregroundStyle(Theme.text)
+            .disabled(running != nil).opacity(running != nil ? 0.5 : 1)
             DisclosureGroup("Aggression per player") {
                 ForEach(players) { f in
                     HStack {
@@ -72,9 +76,14 @@ struct SimulationView: View {
                 }
             }
             .foregroundStyle(Theme.text)
+            .disabled(running != nil).opacity(running != nil ? 0.5 : 1)
+            if !problems.isEmpty {
+                Text("Fix this scenario in the editor before simulating: " + problems.joined(separator: " ")).font(.callout).foregroundStyle(.red)
+            }
             HStack {
                 if running == nil {
                     Button { run() } label: { Label("Run \(config.runs) games", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                        .disabled(!problems.isEmpty)
                 } else {
                     Button("Cancel", role: .cancel) { running?.cancel() }
                 }
@@ -82,8 +91,12 @@ struct SimulationView: View {
         }
     }
 
+    private var problems: [String] { scenario.validate() }
+
     private func run() {
+        guard problems.isEmpty else { return }
         done = 0
+        total = config.runs
         result = nil
         let s = scenario, c = config
         running = Task {
@@ -100,6 +113,13 @@ struct SimulationResults: View {
     private var s: Scenario { result.scenario }
     private var players: [Int] { result.players.sorted { result.winShare($0) > result.winShare($1) } }
 
+    /// A player's label in charts and tables. Charts group by label, so a short name two players share gets the full name (or id).
+    private func label(_ f: Int) -> String {
+        let fs = s.factions, short = fs[f].shortName
+        if fs.indices.filter({ fs[$0].shortName == short }).count == 1 { return short }
+        return fs.indices.filter({ fs[$0].name == fs[f].name }).count == 1 ? fs[f].name : "\(fs[f].name) (\(fs[f].id))"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Tile {
@@ -111,9 +131,9 @@ struct SimulationResults: View {
                 Text("Who wins").font(.title3.bold()).foregroundStyle(Theme.text)
                 Chart {
                     ForEach(players, id: \.self) { f in
-                        BarMark(x: .value("Share", Double(result.outrightWins[f]) / Double(max(1, result.games))), y: .value("Player", s.factions[f].shortName))
+                        BarMark(x: .value("Share", Double(result.outrightWins[f]) / Double(max(1, result.games))), y: .value("Player", label(f)))
                             .foregroundStyle(Theme.color(s.factions[f]))
-                        BarMark(x: .value("Share", Double(result.capLeads[f]) / Double(max(1, result.games))), y: .value("Player", s.factions[f].shortName))
+                        BarMark(x: .value("Share", Double(result.capLeads[f]) / Double(max(1, result.games))), y: .value("Player", label(f)))
                             .foregroundStyle(Theme.color(s.factions[f]).opacity(0.45))
                     }
                 }
@@ -122,11 +142,11 @@ struct SimulationResults: View {
                 Text("Solid: won outright. Faded: led when the round cap stopped the game.").font(.caption).foregroundStyle(Theme.muted)
             }
             Tile {
-                Text("Territories held by round (mean)").font(.title3.bold()).foregroundStyle(Theme.text)
+                Text("Territories held at the end of each round (mean; round 0 is the start)").font(.title3.bold()).foregroundStyle(Theme.text)
                 Chart {
                     ForEach(players, id: \.self) { f in
                         ForEach(Array(result.meanTerritories[f].enumerated()), id: \.offset) { r, v in
-                            LineMark(x: .value("Round", r + 1), y: .value("Territories", v), series: .value("Player", s.factions[f].shortName))
+                            LineMark(x: .value("Round", r), y: .value("Territories", v), series: .value("Player", label(f)))
                                 .foregroundStyle(Theme.color(s.factions[f]))
                         }
                     }
@@ -135,11 +155,11 @@ struct SimulationResults: View {
                 legend
             }
             Tile {
-                Text("Armies by round (mean)").font(.title3.bold()).foregroundStyle(Theme.text)
+                Text("Armies at the end of each round (mean)").font(.title3.bold()).foregroundStyle(Theme.text)
                 Chart {
                     ForEach(players, id: \.self) { f in
                         ForEach(Array(result.meanArmies[f].enumerated()), id: \.offset) { r, v in
-                            LineMark(x: .value("Round", r + 1), y: .value("Armies", v), series: .value("Player", s.factions[f].shortName))
+                            LineMark(x: .value("Round", r), y: .value("Armies", v), series: .value("Player", label(f)))
                                 .foregroundStyle(Theme.color(s.factions[f]))
                         }
                     }
@@ -151,7 +171,10 @@ struct SimulationResults: View {
                 Text("Game length").font(.title3.bold()).foregroundStyle(Theme.text)
                 Chart {
                     ForEach(result.lengths.sorted { $0.key < $1.key }, id: \.key) { k, v in
-                        BarMark(x: .value("Rounds", k), y: .value("Games", v)).foregroundStyle(Theme.accent)
+                        // A bar 0.8 rounds wide: an Int x axis alone gives hairline bars.
+                        RectangleMark(xStart: .value("Rounds", Double(k) - 0.4), xEnd: .value("Rounds", Double(k) + 0.4),
+                                      yStart: .value("Games", 0), yEnd: .value("Games", v))
+                            .foregroundStyle(Theme.accent)
                     }
                 }
                 .frame(height: 200)
@@ -165,7 +188,7 @@ struct SimulationResults: View {
                     }
                     ForEach(players, id: \.self) { f in
                         GridRow {
-                            HStack { Dot(color: Theme.color(s.factions[f])); Text(s.factions[f].shortName) }
+                            HStack { Dot(color: Theme.color(s.factions[f])); Text(label(f)) }
                             Text("\(result.outrightWins[f])"); Text("\(result.capLeads[f])")
                             Text(result.winShare(f), format: .percent.precision(.fractionLength(1)))
                             Text(Double(result.eliminations[f]) / Double(max(1, result.games)), format: .percent.precision(.fractionLength(1)))
@@ -181,7 +204,7 @@ struct SimulationResults: View {
                     let split = result.roundsObserved - result.continentHolds[c].reduce(0, +)
                     HStack(alignment: .firstTextBaseline) {
                         Text(s.continents[c].name).fontWeight(.semibold).frame(width: 130, alignment: .leading)
-                        Text((holders.map { "\(s.factions[$0].shortName) \(pct(result.continentHolds[c][$0]))" } + ["contested \(pct(split))"]).joined(separator: " · "))
+                        Text((holders.map { "\(label($0)) \(pct(result.continentHolds[c][$0]))" } + ["contested \(pct(split))"]).joined(separator: " · "))
                             .font(.callout).foregroundStyle(Theme.muted)
                     }
                     .foregroundStyle(Theme.text)
@@ -195,7 +218,7 @@ struct SimulationResults: View {
     private var legend: some View {
         FlowLayout(spacing: 12) {
             ForEach(players, id: \.self) { f in
-                HStack(spacing: 5) { Dot(color: Theme.color(s.factions[f])); Text(s.factions[f].shortName).font(.caption).foregroundStyle(Theme.text) }
+                HStack(spacing: 5) { Dot(color: Theme.color(s.factions[f])); Text(label(f)).font(.caption).foregroundStyle(Theme.text) }
             }
         }
     }

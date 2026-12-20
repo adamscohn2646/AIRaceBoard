@@ -6,6 +6,8 @@ struct EditorView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     let original: Scenario
+    /// Called when saving made a new scenario (a built-in is saved as a copy), with the copy's id.
+    var onSaveAs: (String) -> Void = { _ in }
 
     enum Tool: String, CaseIterable { case select = "Select", move = "Move", link = "Borders", add = "Add" }
     enum Pane: String, CaseIterable { case scenario = "Scenario", territory = "Territory", players = "Players", continents = "Continents", check = "Check" }
@@ -26,8 +28,9 @@ struct EditorView: View {
     #endif
     @State private var confirmLeave = false
 
-    init(original: Scenario) {
+    init(original: Scenario, onSaveAs: @escaping (String) -> Void = { _ in }) {
         self.original = original
+        self.onSaveAs = onSaveAs
         _draft = State(initialValue: original)
         _saved = State(initialValue: original)
     }
@@ -40,11 +43,11 @@ struct EditorView: View {
             Picker("Tool", selection: $tool) { ForEach(Tool.allCases, id: \.self) { Text($0.rawValue) } }
                 .pickerStyle(.segmented).frame(maxWidth: 460)
             Text(hint).font(.caption).foregroundStyle(Theme.muted)
-            ZoomableBoard(scenario: draft, marks: marks, onTap: { tap($0, $1) }, onDrag: dragHandler)
+            ZoomableBoard(scenario: draft, marks: marks, onTap: { tap($0, $1) }, onDrag: dragHandler, onDragEnd: { checkpoint() })
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Theme.background)
+        .background(Theme.page)
         .navigationTitle(draft.name + (dirty ? " (edited)" : ""))
         .navigationBarBackButtonHidden(dirty)
         .toolbar {
@@ -67,14 +70,20 @@ struct EditorView: View {
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
+        // Continuous edits (typing, dragging, a stepper held down) coalesce into one undo step;
+        // `checkpoint()` makes the next change start a new one.
         .onChange(of: draft) { old, _ in
             if undoing { undoing = false; return }
             if Date().timeIntervalSince(lastPush) > 0.6 { history.append(old); if history.count > 200 { history.removeFirst() } }
             lastPush = Date()
         }
-        .onChange(of: tool) { _, _ in linkFrom = nil }
+        .onChange(of: tool) { _, _ in linkFrom = nil; checkpoint() }
+        .onChange(of: selected) { _, _ in checkpoint() }
+        .onChange(of: pane) { _, _ in checkpoint() }
+        .onChange(of: dirty, initial: true) { _, d in library.unsavedEdits = d }
+        .onDisappear { library.unsavedEdits = false }
         .confirmationDialog("Discard your unsaved changes?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Discard changes", role: .destructive) { draft = saved; dismiss() }
+            Button("Discard changes", role: .destructive) { draft = saved; library.unsavedEdits = false; dismiss() }
         }
     }
 
@@ -106,12 +115,17 @@ struct EditorView: View {
             if id != nil { pane = .territory; showInspector = true }
         case .link:
             guard let id else { linkFrom = nil; return }
-            if let a = linkFrom, a != id { draft.toggleLink(a, id); linkFrom = nil } else { linkFrom = id }
+            if let a = linkFrom, a != id { edit { draft.toggleLink(a, id) }; linkFrom = nil } else { linkFrom = id }
         case .add:
             if let id { selected = id; pane = .territory; return }
             let near = draft.territories.min { hypot($0.x - p.x, $0.y - p.y) < hypot($1.x - p.x, $1.y - p.y) }
-            let new = draft.addTerritory(x: p.x, y: p.y)
-            if let near, let i = draft.territories.firstIndex(where: { $0.id == new }) { draft.territories[i].continent = near.continent }
+            var new = ""
+            edit {
+                var d = draft
+                new = d.addTerritory(x: p.x.rounded(), y: p.y.rounded())
+                if let near, let i = d.territories.firstIndex(where: { $0.id == new }) { d.territories[i].continent = near.continent }
+                draft = d
+            }
             selected = new
             pane = .territory
         }
@@ -124,12 +138,18 @@ struct EditorView: View {
 
     private func drag(_ id: String, _ p: CGPoint) {
         if id.hasPrefix("label:"), let i = draft.continents.firstIndex(where: { "label:\($0.id)" == id }) {
-            draft.continents[i].labelX = p.x; draft.continents[i].labelY = p.y
+            draft.continents[i].labelX = p.x.rounded(); draft.continents[i].labelY = p.y.rounded()
         } else if let i = draft.territories.firstIndex(where: { $0.id == id }) {
             draft.territories[i].x = p.x.rounded(); draft.territories[i].y = p.y.rounded()
             selected = id
         }
     }
+
+    /// Ends the current undo group, so the next change is undone on its own.
+    private func checkpoint() { lastPush = .distantPast }
+
+    /// A discrete edit (a button or tool tap): always its own undo step.
+    private func edit(_ change: () -> Void) { checkpoint(); change(); checkpoint() }
 
     private func undo() {
         guard let last = history.popLast() else { return }
@@ -139,10 +159,12 @@ struct EditorView: View {
     }
 
     private func save() {
-        if let id = library.save(draft) {
-            if id != draft.id { draft.id = id }
-            saved = draft
-        }
+        guard let id = library.save(draft) else { return }
+        let copied = id != draft.id
+        if copied { draft.id = id }
+        saved = draft
+        library.unsavedEdits = false
+        if copied { onSaveAs(id) }
     }
 
     // MARK: Inspector
@@ -189,7 +211,7 @@ struct EditorView: View {
             let t = $draft.territories[i]
             Section("Territory") {
                 TextField("Name", text: t.name)
-                IDField(id: id) { new in if draft.renameTerritoryID(id, to: new) { selected = new } }
+                IDField(id: id, taken: Set(draft.territories.map(\.id))) { new in if draft.renameTerritoryID(id, to: new) { selected = new } }
                 Picker("Continent", selection: t.continent) { ForEach(draft.continents) { Text($0.name).tag($0.id) } }
                 Picker("Held by", selection: t.owner) {
                     ForEach(draft.factions) { f in Text(f.name).tag(f.id) }
@@ -207,12 +229,12 @@ struct EditorView: View {
                     HStack {
                         Text(draft.territory(n)?.name ?? n)
                         Spacer()
-                        Button("Remove", role: .destructive) { draft.toggleLink(id, n) }.buttonStyle(.borderless)
+                        Button("Remove", role: .destructive) { edit { draft.toggleLink(id, n) } }.buttonStyle(.borderless)
                     }
                 }
             }
             Section {
-                Button("Delete territory", role: .destructive) { draft.removeTerritory(id); selected = nil }
+                Button("Delete territory", role: .destructive) { edit { draft.removeTerritory(id) }; selected = nil }
             }
         } else {
             Text("Select a territory on the board, or use the Add tool to place a new one.").foregroundStyle(.secondary)
@@ -232,13 +254,13 @@ struct EditorView: View {
                 if draft.factions.count > 1 {
                     Menu("Delete, giving its territories to…") {
                         ForEach(draft.factions.filter { $0.id != f.id }) { heir in
-                            Button(heir.name) { let id = f.id; DispatchQueue.main.async { draft.removeFaction(id, heir: heir.id) } }
+                            Button(heir.name) { let id = f.id; DispatchQueue.main.async { edit { draft.removeFaction(id, heir: heir.id) } } }
                         }
                     }
                 }
             }
         }
-        Section { Button("Add player") { draft.addFaction() } }
+        Section { Button("Add player") { edit { draft.addFaction() } } }
     }
 
     @ViewBuilder private var continentsPane: some View {
@@ -251,13 +273,13 @@ struct EditorView: View {
                 if draft.continents.count > 1 {
                     Menu("Delete, moving its territories to…") {
                         ForEach(draft.continents.filter { $0.id != c.id }) { heir in
-                            Button(heir.name) { let id = c.id; DispatchQueue.main.async { draft.removeContinent(id, heir: heir.id) } }
+                            Button(heir.name) { let id = c.id; DispatchQueue.main.async { edit { draft.removeContinent(id, heir: heir.id) } } }
                         }
                     }
                 }
             }
         }
-        Section { Button("Add continent") { draft.addContinent() } }
+        Section { Button("Add continent") { edit { draft.addContinent() } } }
     }
 
     @ViewBuilder private var checkPane: some View {
@@ -271,16 +293,35 @@ struct EditorView: View {
     }
 }
 
-/// Edits a territory id and applies it only on submit, since ids must stay unique.
+/// Edits a territory id. Each valid, unused id is applied as you type; an empty or taken one is shown as a problem
+/// and not applied, and leaving the field puts the current id back.
 private struct IDField: View {
     let id: String
+    let taken: Set<String>
     let commit: (String) -> Void
     @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var candidate: String { text.trimmingCharacters(in: .whitespaces) }
+    private var problem: String? {
+        if candidate.isEmpty { return "An id can't be empty." }
+        if candidate != id && taken.contains(candidate) { return "Another territory already uses “\(candidate)”." }
+        return nil
+    }
+
     var body: some View {
-        TextField("ID", text: $text)
-            .onSubmit { commit(text.trimmingCharacters(in: .whitespaces)) }
-            .onAppear { text = id }
-            .onChange(of: id) { _, new in text = new }
-            .autocorrectionDisabled()
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("ID", text: $text)
+                .focused($focused)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .onAppear { text = id }
+                .onChange(of: id) { _, new in if candidate != new { text = new } }
+                .onChange(of: text) { _, _ in if problem == nil && candidate != id { commit(candidate) } }
+                .onChange(of: focused) { _, f in if !f && problem != nil { text = id } }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+        }
     }
 }

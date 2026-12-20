@@ -10,35 +10,48 @@ struct BoardCanvas: View {
     let scenario: Scenario
     var marks: [String: Mark] = [:]
     var onTap: ((String?, CGPoint) -> Void)?
-    /// When set, drags move things: (territory id or "label:<continent id>", new board point).
+    /// When set, drags move things: (territory id or "label:<continent id>", new position of its anchor in board points).
     var onDrag: ((String, CGPoint) -> Void)?
+    /// Called when a move-drag finishes.
+    var onDragEnd: (() -> Void)?
+    /// In move mode, true while a drag that started on empty space is under way (the zoomed board pans instead).
+    var onPan: ((Bool) -> Void)?
 
     static let radius = 22.0
     @State private var dragging: String?
+    /// Where inside the dragged item it was grabbed, so it doesn't jump to the pointer.
+    @State private var grab = CGSize.zero
+
+    /// Board width and height, never zero so the scale stays finite on bad data.
+    private var size: CGSize { CGSize(width: max(1, scenario.width.isFinite ? scenario.width : 1), height: max(1, scenario.height.isFinite ? scenario.height : 1)) }
 
     var body: some View {
         GeometryReader { geo in
-            let s = min(geo.size.width / scenario.width, geo.size.height / scenario.height)
+            let s = max(0.0001, min(geo.size.width / size.width, geo.size.height / size.height))
+            let board = { (q: CGPoint) in CGPoint(x: q.x / s, y: q.y / s) }
             Canvas { ctx, _ in
                 ctx.scaleBy(x: s, y: s)
                 draw(&ctx)
             }
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture().onEnded { v in
-                let p = CGPoint(x: v.location.x / s, y: v.location.y / s)
+                let p = board(v.location)
                 onTap?(hit(p, s), p)
             }, isEnabled: onTap != nil && onDrag == nil)
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                let p = CGPoint(x: v.location.x / s, y: v.location.y / s)
-                if dragging == nil { dragging = hit(CGPoint(x: v.startLocation.x / s, y: v.startLocation.y / s), s) ?? labelHit(p).map { "label:\($0)" } ?? "" }
-                if let d = dragging, !d.isEmpty, hypot(v.translation.width, v.translation.height) > 2 { onDrag?(d, clamp(p)) }
+                if dragging == nil { begin(at: board(v.startLocation), scale: s) }
+                guard let d = dragging, hypot(v.translation.width, v.translation.height) > 2 else { return }
+                let p = board(v.location)
+                if !d.isEmpty { onDrag?(d, clamp(CGPoint(x: p.x - grab.width, y: p.y - grab.height))) }
             }.onEnded { v in
-                let p = CGPoint(x: v.location.x / s, y: v.location.y / s)
+                let p = board(v.location)
                 if hypot(v.translation.width, v.translation.height) <= 2 { onTap?(hit(p, s), p) }
+                else if dragging?.isEmpty == false { onDragEnd?() }
+                if dragging?.isEmpty == true { onPan?(false) }
                 dragging = nil
             }, isEnabled: onDrag != nil)
         }
-        .aspectRatio(scenario.width / scenario.height, contentMode: .fit)
+        .aspectRatio(size.width / size.height, contentMode: .fit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(scenario.name) board")
     }
@@ -49,26 +62,40 @@ struct BoardCanvas: View {
         return scenario.territories.min { dist($0, p) < dist($1, p) }.flatMap { dist($0, p) <= reach ? $0.id : nil }
     }
 
+    /// Picks what a drag starting at `start` moves: a territory, a continent label, or nothing (a pan).
+    private func begin(at start: CGPoint, scale: CGFloat) {
+        if let id = hit(start, scale), let t = scenario.territory(id) {
+            dragging = id; grab = CGSize(width: start.x - t.x, height: start.y - t.y)
+        } else if let id = labelHit(start), let c = scenario.continent(id) {
+            dragging = "label:\(id)"; grab = CGSize(width: start.x - c.labelX, height: start.y - c.labelY)
+        } else {
+            dragging = ""; grab = .zero
+            onPan?(true)
+        }
+    }
+
     private func labelHit(_ p: CGPoint) -> String? {
         scenario.continents.first { p.x >= $0.labelX - 10 && p.x <= $0.labelX + 220 && p.y >= $0.labelY - 16 && p.y <= $0.labelY + 30 }?.id
     }
 
     private func dist(_ t: Territory, _ p: CGPoint) -> Double { hypot(t.x - p.x, t.y - p.y) }
-    private func clamp(_ p: CGPoint) -> CGPoint { CGPoint(x: min(max(p.x, 10), scenario.width - 10), y: min(max(p.y, 10), scenario.height - 10)) }
+    private func clamp(_ p: CGPoint) -> CGPoint { CGPoint(x: min(max(p.x, 10), size.width - 10), y: min(max(p.y, 10), size.height - 10)) }
 
     // MARK: Drawing
 
     private func draw(_ ctx: inout GraphicsContext) {
-        let pos = Dictionary(uniqueKeysWithValues: scenario.territories.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) })
-        let cont = Dictionary(uniqueKeysWithValues: scenario.territories.map { ($0.id, $0.continent) })
+        // First wins on duplicate ids, so a board with validation errors still draws and can be fixed in the editor.
+        let pos = Dictionary(scenario.territories.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) }, uniquingKeysWith: { a, _ in a })
+        let cont = Dictionary(scenario.territories.map { ($0.id, $0.continent) }, uniquingKeysWith: { a, _ in a })
 
-        ctx.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: scenario.width, height: scenario.height), cornerRadius: 16), with: .color(Theme.panel))
+        ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 16), with: .color(Theme.panel))
 
         for c in scenario.continents {
             let pts = hull(scenario.territories.filter { $0.continent == c.id }.map { CGPoint(x: $0.x, y: $0.y) })
             guard let first = pts.first else { continue }
             var path = Path()
-            path.move(to: first); pts.dropFirst().forEach { path.addLine(to: $0) }; path.closeSubpath()
+            // One territory: a zero-length segment, which the round-capped stroke draws as a blob.
+            path.move(to: first); (pts.count > 1 ? Array(pts.dropFirst()) : [first]).forEach { path.addLine(to: $0) }; path.closeSubpath()
             ctx.fill(path, with: .color(Theme.hull))
             ctx.stroke(path, with: .color(Theme.hull), style: StrokeStyle(lineWidth: 112, lineCap: .round, lineJoin: .round))
         }
@@ -82,11 +109,11 @@ struct BoardCanvas: View {
         for l in scenario.links {
             guard let a = pos[l.a], let b = pos[l.b] else { continue }
             var path = Path()
-            if abs(a.x - b.x) > scenario.width / 2 {
+            if abs(a.x - b.x) > size.width / 2 {
                 let (left, right) = a.x < b.x ? (a, b) : (b, a)
                 let midY = (left.y + right.y) / 2
                 path.move(to: left); path.addLine(to: CGPoint(x: 0, y: midY))
-                path.move(to: right); path.addLine(to: CGPoint(x: scenario.width, y: midY))
+                path.move(to: right); path.addLine(to: CGPoint(x: size.width, y: midY))
             } else {
                 path.move(to: a); path.addLine(to: b)
             }
@@ -94,7 +121,7 @@ struct BoardCanvas: View {
             ctx.stroke(path, with: .color(Theme.line.opacity(0.9)), style: StrokeStyle(lineWidth: 1.4, dash: cross ? [5, 4] : []))
         }
 
-        let factions = Dictionary(uniqueKeysWithValues: scenario.factions.map { ($0.id, $0) })
+        let factions = Dictionary(scenario.factions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for t in scenario.territories {
             let f = factions[t.owner]
             let mark = marks[t.id]
@@ -132,18 +159,36 @@ struct ZoomableBoard: View {
     var marks: [String: Mark] = [:]
     var onTap: ((String?, CGPoint) -> Void)?
     var onDrag: ((String, CGPoint) -> Void)?
+    var onDragEnd: (() -> Void)?
     @State private var zoom = 1.0
     @GestureState private var pinch = 1.0
+    @State private var position = ScrollPosition()
+    @State private var scroll: ScrollGeometry?
+    /// Scroll offset when a move-mode pan began on empty space; nil when not panning.
+    @State private var panFrom: CGPoint?
+    @State private var panning = false
 
     var body: some View {
         GeometryReader { geo in
             let z = min(max(zoom * pinch, 1), 4)
-            let fit = min(geo.size.width / scenario.width, geo.size.height / scenario.height)
+            let w = max(1, scenario.width), h = max(1, scenario.height)
+            let fit = min(geo.size.width / w, geo.size.height / h)
             ScrollView([.horizontal, .vertical]) {
-                BoardCanvas(scenario: scenario, marks: marks, onTap: onTap, onDrag: onDrag)
-                    .frame(width: scenario.width * fit * z, height: scenario.height * fit * z)
+                BoardCanvas(scenario: scenario, marks: marks, onTap: onTap, onDrag: onDrag, onDragEnd: onDragEnd,
+                            onPan: { panning = $0; if !$0 { panFrom = nil } })
+                    .frame(width: w * fit * z, height: h * fit * z)
                     .frame(minWidth: geo.size.width, minHeight: geo.size.height)
             }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in scroll = g }
+            // Move mode takes one-finger drags for itself; a drag that starts on empty space scrolls the board instead.
+            .simultaneousGesture(DragGesture(minimumDistance: 2).onChanged { v in
+                guard panning, let g = scroll else { return }
+                let from = panFrom ?? g.contentOffset
+                panFrom = from
+                let maxX = max(0, g.contentSize.width - g.containerSize.width), maxY = max(0, g.contentSize.height - g.containerSize.height)
+                position.scrollTo(point: CGPoint(x: min(max(from.x - v.translation.width, 0), maxX), y: min(max(from.y - v.translation.height, 0), maxY)))
+            }.onEnded { _ in panFrom = nil }, isEnabled: onDrag != nil)
             .scrollIndicators(z > 1 ? .automatic : .hidden)
             .simultaneousGesture(MagnifyGesture().updating($pinch) { v, s, _ in s = v.magnification }
                 .onEnded { v in zoom = min(max(zoom * v.magnification, 1), 4) })
@@ -157,7 +202,7 @@ struct ZoomableBoard: View {
                 .padding(10)
             }
         }
-        .aspectRatio(scenario.width / scenario.height, contentMode: .fit)
+        .aspectRatio(max(1, scenario.width) / max(1, scenario.height), contentMode: .fit)
     }
 
     private func zoomButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {

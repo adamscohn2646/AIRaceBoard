@@ -3,6 +3,9 @@ import AIRaceCore
 
 /// The dark palette of the published board images.
 enum Theme {
+    /// Screen background behind the cards; a shade darker than a card so cards stand out.
+    static let page = Color(hex: "#0C1015")
+    /// Card background (the published images' background).
     static let background = Color(hex: "#12171E")
     static let panel = Color(hex: "#1A2029")
     static let hull = Color(hex: "#232B36")
@@ -16,9 +19,14 @@ enum Theme {
 }
 
 extension Color {
+    /// "#RGB", "#RRGGBB" or "#RRGGBBAA"; anything else is the neutral grey.
     init(hex: String) {
-        let v = UInt64(hex.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), radix: 16) ?? 0x9AA3AE
-        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+        var h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        var alpha = 1.0
+        if h.count == 8, let a = UInt64(h.suffix(2), radix: 16) { alpha = Double(a) / 255; h = String(h.prefix(6)) }
+        let v = h.count == 6 ? UInt64(h, radix: 16) ?? 0x9AA3AE : 0x9AA3AE
+        self.init(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: alpha)
     }
 
     /// "#RRGGBB" for storing a picked colour in a scenario.
@@ -45,6 +53,7 @@ struct Tile<Content: View>: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.background, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.rule, lineWidth: 1))
     }
 }
 

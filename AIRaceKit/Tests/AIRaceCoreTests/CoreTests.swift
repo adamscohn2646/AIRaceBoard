@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Synchronization
 @testable import AIRaceCore
 
 // MARK: Fixtures
@@ -24,6 +25,11 @@ func tiny(goal: Int? = nil, limit: Int? = nil) -> Scenario {
 
 func game(_ s: Scenario, seed: UInt64 = 7) -> GameState {
     GameState(scenario: s, setup: s.factions.map { PlayerSetup(factionID: $0.id, controller: .human) }, seed: seed)
+}
+
+/// Moves the fewest armies allowed into a just-conquered territory.
+func moveIn(_ g: inout GameState) throws {
+    if case let .occupy(_, _, m) = g.phase { try g.occupy(m) }
 }
 
 func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void) {
@@ -98,8 +104,13 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
         s.territories[1].owner = "red"
         g = game(s)
         #expect(g.reinforcement(for: 0) == 3 + 2)      // owns West
-        // 12 territories → 4
-        #expect(max(3, 12 / 3) == 4)
+        // 12 territories and no whole continent → 12 / 3 = 4.
+        var big = game(builtIn("cash"))
+        big.owner = Array(repeating: 1, count: 42)
+        var picked = 0
+        for m in big.board.members { for t in m.dropFirst() where picked < 12 { big.owner[t] = 0; picked += 1 } }
+        #expect(big.held(by: 0) == 12 && !big.board.members.indices.contains { big.ownsContinent($0, 0) })
+        #expect(big.reinforcement(for: 0) == 4)
     }
 
     @Test func snapshotsRecordMonopolies() {
@@ -203,7 +214,9 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
         }
         #expect(g.isOver && g.outcome == .turnLimit)
         #expect(g.winner == g.leader())
-        #expect(g.snapshots.map(\.round) == [1, 2, 3])
+        // A 2-round game ends in round 2 (not 3): snapshots are the start (0) and the end of rounds 1 and 2.
+        #expect(g.round == 2 && g.snapshots.map(\.round) == [0, 1, 2])
+        #expect(g.log.last?.round == 2)
     }
 
     @Test func fortifyNeedsConnectedPathAndEndsTurn() throws {
@@ -380,5 +393,178 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
         try store.delete(s.id)
         #expect(store.load().isEmpty)
         try? FileManager.default.removeItem(at: dir)
+    }
+}
+
+
+// MARK: Regressions from the code review
+
+@Suite struct ReviewRegressions {
+    @Test func duplicateIDsAreReportedNotFatal() {
+        var s = tiny()
+        s.territories[1].id = "a"
+        s.factions[1].id = "red"
+        let b = Board(s)                                    // used to trap in Dictionary(uniqueKeysWithValues:)
+        #expect(b.territoryIndex["a"] == 0 && b.factionIndex["red"] == 0)
+        #expect(s.validate().contains { $0.contains("Duplicate territory") } && s.validate().contains { $0.contains("Duplicate player") })
+    }
+
+    @Test func validationCatchesSizeContinentsAndNegativeBonus() {
+        var s = tiny()
+        s.width = 0
+        s.continents[0].bonus = -5
+        let v = s.validate()
+        #expect(v.contains { $0.contains("width and height") } && v.contains { $0.contains("can't be negative") })
+        var none = tiny(); none.continents = []
+        #expect(none.validate().contains { $0.contains("at least one continent") })
+    }
+
+    @Test func negativeBonusNeverStallsATurn() {
+        var s = tiny()
+        s.territories[1].owner = "red"                      // red owns West
+        s.continents[0].bonus = -10
+        let g = game(s)
+        #expect(g.reinforcement(for: 0) == 1)
+        // Simulator.play used to hang (bonus -3) or trap (bonus -5) on an unchecked board.
+        for bonus in [-3, -5, -10] {
+            s.continents[0].bonus = bonus
+            let r = Simulator.play(s, config: SimulationConfig(maxRounds: 20, seed: 1), index: 0)
+            #expect(r.rounds <= 20)
+        }
+    }
+
+    @Test func invalidScenariosSimulateNothing() async {
+        var dup = builtIn("cash"); dup.territories[1].id = dup.territories[0].id
+        var noContinents = builtIn("cash"); noContinents.continents = []
+        var noFactions = builtIn("cash"); noFactions.factions = []
+        var allNeutral = builtIn("cash"); for i in allNeutral.factions.indices { allNeutral.factions[i].isNeutral = true }
+        for s in [dup, noContinents, noFactions, allNeutral] {
+            #expect(!s.validate().isEmpty)
+            let r = await Simulator.run(s, config: SimulationConfig(runs: 5, maxRounds: 5))
+            #expect(r.games == 0)
+        }
+    }
+
+    @Test func roundCapAndLimitAreExact() async {
+        var s = builtIn("cash"); s.turnLimit = 2
+        let g = Simulator.play(s, config: SimulationConfig(maxRounds: 60, seed: 3), index: 0)
+        #expect(g.rounds == 2 && g.outcome == .turnLimit && g.snapshots.map(\.round) == [0, 1, 2])
+        let r = await Simulator.run(builtIn("cash"), config: SimulationConfig(runs: 10, maxRounds: 10, seed: 2))
+        #expect(r.meanTerritories[0].count <= 11)                 // rounds 0…10, not 1…11
+        #expect(r.lengths.keys.allSatisfy { $0 <= 10 })
+        #expect(r.roundsObserved <= 10 * 10)
+    }
+
+    @Test func earlyWinKeepsTheStartingBoard() throws {
+        var s = tiny()
+        s.territories[2].owner = "grey"                       // blue holds only B, with 1 army
+        var g = game(s)
+        try g.place(0, g.reinforcements)
+        while !g.isOver {
+            if case let .occupy(_, _, m) = g.phase { try g.occupy(m); continue }
+            try g.attack(from: 0, to: 1, dice: 3)
+        }
+        #expect(g.outcome == .elimination && g.winner == 0)
+        #expect(g.snapshots.map(\.round) == [0, 1])
+        #expect(g.snapshots[0].territories == [1, 1, 2] && g.snapshots[1].territories == [2, 0, 2])
+    }
+
+    @Test func eliminationWithSixCardsForcesATrade() throws {
+        var s = tiny()
+        s.factions.append(Faction(id: "green", name: "Green", shortName: "Green", color: "#00ff00"))
+        s.territories[2].owner = "green"; s.territories[3].owner = "green"   // Blue holds only B (1 army)
+        var g = game(s)
+        g.players[0].cards = (0..<3).map { _ in Card(territory: nil, kind: .compute) }
+        g.players[1].cards = (0..<3).map { _ in Card(territory: nil, kind: .capital) }
+        try g.place(0, g.reinforcements)
+        while true {
+            if case .occupy = g.phase { break }
+            try g.attack(from: 0, to: 1, dice: 3)
+        }
+        try moveIn(&g)
+        // Blue is out and its three cards come to Red: six in hand must be traded before attacking on.
+        #expect(!g.players[1].alive && g.players[0].cards.count == 6 && !g.isOver)
+        #expect(g.phase == .reinforce && g.mustTrade)
+        expectFail(.mustTrade) { try g.place(0, 1) }
+        try g.trade(g.tradeOptions()[0])
+        #expect(g.players[0].cards.count == 3 && g.reinforcements == 4)
+    }
+
+    @Test func emptyDeckReshufflesTheDiscards() throws {
+        var g = game(tiny())
+        g.discard = g.deck; g.deck = []
+        try g.place(0, g.reinforcements)
+        while g.owner[1] != 0 {
+            if case .occupy = g.phase { break }
+            try g.attack(from: 0, to: 1, dice: 3)
+        }
+        try moveIn(&g)
+        try g.endAttack(); try g.endTurn()
+        #expect(g.players[0].cards.count == 1 && g.discard.isEmpty && g.deck.count == 5)
+    }
+
+    @Test func tradeOptionsAreDistinctAndPreferTheBonus() {
+        var g = game(tiny())
+        g.players[0].cards = (0..<4).map { _ in Card(territory: nil, kind: .talent) } + [Card(territory: 0, kind: .talent)]
+        #expect(g.sets().count == 10)
+        let opts = g.tradeOptions()
+        #expect(opts.count == 2)                                   // plain triple, and a triple with +2 on A
+        #expect(g.tradeBonus(opts[0]) == 0 && g.tradeBonus(opts[1]) == nil)
+    }
+
+    @Test func computerTakesTheTradeBonus() {
+        var g = game(tiny())
+        g.players[0].cards = (0..<3).map { _ in Card(territory: nil, kind: .talent) } + [Card(territory: 0, kind: .talent)]
+        let a = g.armies[0]
+        ComputerPlayer.step(&g)
+        #expect(g.tradeCount == 1 && g.armies[0] == a + 2)
+    }
+
+    @Test func neutralsAreNotWeakVictims() {
+        let g = game(tiny())                                       // Grey (neutral) holds 1 territory, Blue holds 2
+        let neutral = ComputerPlayer.value(g, 3, for: 0), blue = ComputerPlayer.value(g, 1, for: 0)
+        #expect(blue - neutral > 2.5)
+        #expect(ComputerPlayer.value(g, 3, for: 0) < 3)
+    }
+
+    @Test func standingsCompareTheirContinentBreakdown() {
+        let f = Faction(id: "x", name: "X", shortName: "X", color: "#000000")
+        let a = Standing(faction: f, territories: 2, armies: 2, perContinent: [.init(name: "Asia", count: 2)])
+        let b = Standing(faction: f, territories: 2, armies: 2, perContinent: [.init(name: "Europe", count: 2)])
+        #expect(a != b)
+    }
+
+    @Test func csvQuotesAwkwardNames() async {
+        var s = builtIn("cash")
+        s.factions[0].name = "Acme \"AI\"\nCorp, Inc."
+        let r = await Simulator.run(s, config: SimulationConfig(runs: 2, maxRounds: 3))
+        let csv = r.csv()
+        #expect(csv.contains("\"Acme \"\"AI\"\"\nCorp, Inc.\""))
+        #expect(SimulationResult.csvField("plain") == "plain")
+    }
+
+    @Test func progressIsBatched() async {
+        let calls = Mutex<[Int]>([])
+        _ = await Simulator.run(builtIn("cash"), config: SimulationConfig(runs: 400, maxRounds: 3)) { n in calls.withLock { $0.append(n) } }
+        let c = calls.withLock { $0 }
+        #expect(c.count <= 201 && c.max() == 400)
+    }
+
+    @Test func storeRejectsUnsafeIDsAndBuiltIns() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "airace-store-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ScenarioStore(directory: root.appending(path: "Scenarios"))
+        var s = tiny()
+        for bad in ["../savedgame", "a/b", "", ".hidden", "x..y", "naïve"] {
+            s.id = bad
+            #expect(throws: ScenarioStore.StoreError.badID(bad)) { try store.save(s) }
+        }
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "savedgame.json").path))
+        s.id = "cash"
+        #expect(throws: ScenarioStore.StoreError.builtInReadOnly) { try store.save(s) }
+        #expect(throws: ScenarioStore.StoreError.builtInReadOnly) { try store.delete("cash") }
+        s.id = "ok_id-1"
+        try store.save(s)
+        #expect(store.load().map(\.id) == ["ok_id-1"])
     }
 }

@@ -56,7 +56,8 @@ public struct LogEntry: Codable, Hashable, Identifiable, Sendable {
     public let text: String
 }
 
-/// Territories and armies per faction (indexed like `scenario.factions`) at the start of a round.
+/// Territories and armies per faction (indexed like `scenario.factions`) at the end of a round.
+/// Round 0 is the starting board; a game that ends mid-round records its final board as that round.
 public struct Snapshot: Codable, Equatable, Sendable {
     public let round: Int
     public let territories: [Int]
@@ -97,6 +98,8 @@ public struct GameState: Codable, Sendable {
     public var current = 0
     public var phase: Phase = .reinforce
     public var round = 1
+    /// The game ends after this round and the leader wins. Starts as the scenario's limit; simulations lower it to their cap.
+    public var roundLimit: Int?
     public var reinforcements = 0
     public var tradeCount = 0
     public var conqueredThisTurn = false
@@ -115,6 +118,7 @@ public struct GameState: Codable, Sendable {
         board = b
         rng = SeededRNG(seed: seed)
         self.logging = logging
+        roundLimit = scenario.turnLimit
         owner = scenario.territories.map { b.factionIndex[$0.owner] ?? 0 }
         originalOwner = owner
         armies = scenario.territories.map { max(1, $0.armies) }
@@ -130,7 +134,7 @@ public struct GameState: Codable, Sendable {
         deck = scenario.territories.enumerated().map { i, t in Card(territory: i, kind: t.card == .wild ? kinds[i % 3] : t.card) }
             + [Card(territory: nil, kind: .wild), Card(territory: nil, kind: .wild)]
         deck.shuffle(using: &rng)
-        snapshots = [snapshot()]
+        snapshots = [snapshot(round: 0)]
         if players.count < 2 { finish(.elimination, players.first?.faction ?? 0); return }
         startTurn()
     }
@@ -153,7 +157,7 @@ public struct GameState: Codable, Sendable {
     public func reinforcement(for f: Int) -> Int {
         var n = max(3, held(by: f) / 3)
         for c in board.members.indices where ownsContinent(c, f) { n += scenario.continents[c].bonus }
-        return n
+        return max(1, n)  // validation forbids negative bonuses; this keeps an unchecked board from stalling a turn
     }
 
     public static func tradeValue(_ k: Int) -> Int { k < 6 ? [4, 6, 8, 10, 12, 15][k] : 15 + 5 * (k - 5) }
@@ -188,6 +192,22 @@ public struct GameState: Codable, Sendable {
         alivePlayers.map(\.faction).max { (held(by: $0), armies(of: $0)) < (held(by: $1), armies(of: $1)) } ?? faction
     }
 
+    /// The territory that earns +2 armies if this set is traded: the first one the player holds.
+    public func tradeBonus(_ set: [Int]) -> Int? {
+        set.compactMap { player.cards.indices.contains($0) ? player.cards[$0].territory : nil }.first { owner[$0] == faction }
+    }
+
+    /// One set per distinct trade (mix of card kinds and bonus territory), sets that earn the +2 bonus first.
+    public func tradeOptions() -> [[Int]] {
+        let c = player.cards
+        var seen = Set<String>(), out: [[Int]] = []
+        for set in sets() {
+            let key = set.map { c[$0].kind.rawValue }.sorted().joined(separator: "+") + "@\(tradeBonus(set) ?? -1)"
+            if seen.insert(key).inserted { out.append(set) }
+        }
+        return out.filter { tradeBonus($0) != nil } + out.filter { tradeBonus($0) == nil }
+    }
+
     // MARK: Actions
 
     public mutating func trade(_ indices: [Int]) throws {
@@ -195,13 +215,14 @@ public struct GameState: Codable, Sendable {
         let c = players[current].cards
         guard Set(indices).count == 3, indices.allSatisfy(c.indices.contains), Self.isSet(indices.map { c[$0] }) else { throw GameError.invalidSet }
         let traded = indices.map { c[$0] }
+        let bonus = tradeBonus(indices)
         for i in indices.sorted(by: >) { players[current].cards.remove(at: i) }
         discard += traded
         let value = Self.tradeValue(tradeCount)
         tradeCount += 1
         reinforcements += value
         var note = ""
-        if let t = traded.compactMap(\.territory).first(where: { owner[$0] == faction }) {
+        if let t = bonus {
             armies[t] += 2
             note = " and +2 on \(scenario.territories[t].name)"
         }
@@ -299,9 +320,9 @@ public struct GameState: Codable, Sendable {
         var next = current
         repeat { next = (next + 1) % players.count } while !players[next].alive
         if next <= current {
+            snapshots.append(snapshot(round: round))
+            if let limit = roundLimit, round >= limit { current = next; finish(.turnLimit, leader()); return }
             round += 1
-            snapshots.append(snapshot())
-            if let limit = scenario.turnLimit, round > limit { current = next; finish(.turnLimit, leader()); return }
         }
         current = next
         startTurn()
@@ -323,12 +344,12 @@ public struct GameState: Codable, Sendable {
         winner = f
         outcome = o
         finishAfterOccupy = nil
-        let s = snapshot()
+        let s = snapshot(round: round)
         if snapshots.last?.round == s.round { snapshots[snapshots.count - 1] = s } else { snapshots.append(s) }
         record("wins (\(o == .elimination ? "last player standing" : o == .territoryGoal ? "territory goal" : "led at the round limit"))", as: f)
     }
 
-    private func snapshot() -> Snapshot {
+    private func snapshot(round: Int) -> Snapshot {
         let n = scenario.factions.count
         var t = Array(repeating: 0, count: n), a = Array(repeating: 0, count: n)
         for (o, x) in zip(owner, armies) { t[o] += 1; a[o] += x }
