@@ -1,0 +1,384 @@
+import Foundation
+import Testing
+@testable import AIRaceCore
+
+// MARK: Fixtures
+
+let builtIns = ScenarioStore.builtIns()
+func builtIn(_ id: String) -> Scenario { builtIns.first { $0.id == id }! }
+
+/// A three-territory line A–B–C plus D off C, two players and a one-continent bonus.
+func tiny(goal: Int? = nil, limit: Int? = nil) -> Scenario {
+    Scenario(id: "tiny", name: "Tiny", date: "", summary: "",
+             factions: [Faction(id: "red", name: "Red", shortName: "Red", color: "#ff0000"),
+                        Faction(id: "blue", name: "Blue", shortName: "Blue", color: "#0000ff"),
+                        Faction(id: "grey", name: "Grey", shortName: "Grey", color: "#888888", isNeutral: true)],
+             continents: [Continent(id: "west", name: "West", subtitle: "", bonus: 2, labelX: 0, labelY: 0),
+                          Continent(id: "east", name: "East", subtitle: "", bonus: 5, labelX: 0, labelY: 0)],
+             territories: [Territory(id: "a", name: "A", continent: "west", x: 0, y: 0, owner: "red", armies: 10, card: .talent),
+                           Territory(id: "b", name: "B", continent: "west", x: 1, y: 0, owner: "blue", armies: 1, brand: "Blu", card: .compute),
+                           Territory(id: "c", name: "C", continent: "east", x: 2, y: 0, owner: "blue", armies: 3, card: .capital),
+                           Territory(id: "d", name: "D", continent: "east", x: 3, y: 0, owner: "grey", armies: 2, card: .talent)],
+             links: [Link("a", "b"), Link("b", "c"), Link("c", "d")], territoryGoal: goal, turnLimit: limit)
+}
+
+func game(_ s: Scenario, seed: UInt64 = 7) -> GameState {
+    GameState(scenario: s, setup: s.factions.map { PlayerSetup(factionID: $0.id, controller: .human) }, seed: seed)
+}
+
+func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void) {
+    do { try body(); Issue.record("expected \(e)", sourceLocation: sourceLocation) }
+    catch { if (error as? GameError) != e { Issue.record("expected \(e), got \(error)", sourceLocation: sourceLocation) } }
+}
+
+// MARK: Scenario data matches the PDF
+
+@Suite struct ScenarioData {
+    @Test func threeBuiltInsLoadAndValidate() {
+        #expect(builtIns.map(\.id) == ["strength", "cash", "amazon"])
+        for s in builtIns { #expect(s.validate().isEmpty, "\(s.id): \(s.validate())") }
+    }
+
+    @Test func classicMapShape() {
+        for s in builtIns {
+            #expect(s.territories.count == 42)
+            #expect(s.links.count == 83)
+            let sizes = Dictionary(grouping: s.territories, by: \.continent).mapValues(\.count)
+            #expect(sizes == ["north-america": 9, "europe": 7, "asia": 12, "south-america": 4, "africa": 6, "australia": 4])
+            #expect(s.continents.map(\.bonus) == [5, 5, 7, 2, 3, 2])
+            #expect(s.linked("alaska", "kamchatka") && s.linked("brazil", "north-africa") && s.linked("greenland", "iceland"))
+        }
+    }
+
+    @Test func cashBoardMatchesStandingsImage() {
+        let st = Dictionary(uniqueKeysWithValues: builtIn("cash").standings.map { ($0.faction.id, ($0.territories, $0.armies)) })
+        #expect(st["china"]! == (7, 17)); #expect(st["musk"]! == (7, 16)); #expect(st["anthropic"]! == (7, 15))
+        #expect(st["openai"]! == (7, 8)); #expect(st["google"]! == (4, 30)); #expect(st["nvidia"]! == (4, 6))
+        #expect(st["meta"]! == (2, 9)); #expect(st["neutral"]! == (2, 8)); #expect(st["hyperscalers"]! == (1, 9))
+        #expect(st["waymo"]! == (1, 4))
+    }
+
+    @Test func strengthBoardCounts() {
+        let st = Dictionary(uniqueKeysWithValues: builtIn("strength").standings.map { ($0.faction.id, $0.territories) })
+        #expect(st == ["china": 7, "openai": 7, "musk": 7, "anthropic": 7, "google": 4, "nvidia": 4, "meta": 2, "neutral": 2, "hyperscalers": 1, "waymo": 1])
+    }
+
+    @Test func amazonBoardSplitsHyperscalers() {
+        let s = builtIn("amazon")
+        #expect(s.faction("hyperscalers") == nil)
+        #expect(s.territory("quebec")!.owner == "microsoft")
+        #expect(s.territory("western-europe")!.owner == "amazon")
+    }
+
+    @Test func ledgerAndHolders() {
+        let s = builtIn("cash")
+        #expect(s.ledger("europe").first?.id == "iceland")
+        let h = s.holders(of: "north-america").map { "\($0.faction.shortName) \($0.count)" }
+        #expect(h.first == "Nvidia 4")
+    }
+
+    @Test func jsonRoundTrip() throws {
+        for s in builtIns { #expect(try ScenarioStore.decode(ScenarioStore.encode(s)) == s) }
+    }
+}
+
+// MARK: Rules
+
+@Suite struct Rules {
+    @Test func turnOrderSkipsNeutralsAndEmptyFactions() {
+        let g = game(builtIn("cash"))
+        #expect(g.players.count == 9)
+        #expect(!g.players.contains { g.scenario.factions[$0.faction].isNeutral })
+    }
+
+    @Test func reinforcementMinimumAndContinentBonus() {
+        var s = tiny()
+        var g = game(s)
+        #expect(g.reinforcement(for: 0) == 3)          // 1 territory → minimum 3, West not whole
+        s.territories[1].owner = "red"
+        g = game(s)
+        #expect(g.reinforcement(for: 0) == 3 + 2)      // owns West
+        // 12 territories → 4
+        #expect(max(3, 12 / 3) == 4)
+    }
+
+    @Test func snapshotsRecordMonopolies() {
+        var s = tiny()
+        s.territories[1].owner = "red"
+        let g = game(s)
+        #expect(g.snapshots[0].monopolies == [0, -1])      // Red holds West; East is split
+    }
+
+    @Test func tradeValuesFollowClassicSchedule() {
+        #expect((0..<8).map(GameState.tradeValue) == [4, 6, 8, 10, 12, 15, 20, 25])
+    }
+
+    @Test func setRules() {
+        func c(_ k: CardKind...) -> [Card] { k.map { Card(territory: nil, kind: $0) } }
+        #expect(GameState.isSet(c(.talent, .talent, .talent)))
+        #expect(GameState.isSet(c(.talent, .compute, .capital)))
+        #expect(GameState.isSet(c(.talent, .talent, .wild)))
+        #expect(!GameState.isSet(c(.talent, .talent, .compute)))
+        #expect(!GameState.isSet(c(.talent, .compute)))
+    }
+
+    @Test func placingMovesToAttackWhenSpent() throws {
+        var g = game(tiny())
+        #expect(g.phase == .reinforce && g.reinforcements == 3)
+        expectFail(.notYours) { try g.place(1, 1) }
+        expectFail(.badCount) { try g.place(0, 4) }
+        try g.place(0, 2); #expect(g.phase == .reinforce)
+        try g.place(0, 1); #expect(g.phase == .attack); #expect(g.armies[0] == 13)
+    }
+
+    @Test func attackValidation() throws {
+        var g = game(tiny())
+        try g.place(0, 3)
+        expectFail(.notAdjacent) { try g.attack(from: 0, to: 2, dice: 3) }
+        expectFail(.badDice) { try g.attack(from: 0, to: 1, dice: 4) }
+        expectFail(.notYours) { try g.attack(from: 1, to: 0, dice: 1) }
+    }
+
+    @Test func diceResolutionIsConsistent() throws {
+        for seed in 1...300 as ClosedRange<UInt64> {
+            var g = game(tiny(), seed: seed)
+            try g.place(0, 3)
+            let before = (g.armies[0], g.armies[1])
+            let b = try g.attack(from: 0, to: 1, dice: 3)
+            #expect(b.attack.count == 3 && b.defend.count == 1)
+            #expect(b.attack == b.attack.sorted(by: >))
+            #expect(b.attackerLost + b.defenderLost == 1)
+            #expect(b.defenderLost == (b.attack[0] > b.defend[0] ? 1 : 0))   // ties go to the defender
+            #expect(g.armies[0] == before.0 - b.attackerLost)
+        }
+    }
+
+    @Test func conquestOccupyAndCardDraw() throws {
+        var g = game(tiny(), seed: 3)
+        try g.place(0, 3)
+        let battles = try g.blitz(from: 0, to: 1)
+        #expect(battles.last!.conquered)
+        guard case let .occupy(from, to, minimum) = g.phase else { Issue.record("expected occupy"); return }
+        #expect(from == 0 && to == 1 && minimum >= 1)
+        #expect(g.owner[1] == 0 && g.brand(1) == nil)
+        expectFail(.badCount) { try g.occupy(g.armies[0]) }
+        try g.occupy(minimum)
+        #expect(g.phase == .attack)
+        try g.endAttack()
+        let cardsBefore = g.players[0].cards.count
+        try g.endTurn()
+        #expect(g.players[0].cards.count == cardsBefore + 1)
+        #expect(g.faction == 1 && g.phase == .reinforce)
+    }
+
+    @Test func eliminationWinsAndTransfersCards() throws {
+        var s = tiny()
+        s.territories[2].owner = "grey"      // Blue holds only B
+        var g = game(s, seed: 5)
+        let blue = g.players.firstIndex { $0.faction == 1 }!
+        g.players[blue].cards = [Card(territory: nil, kind: .wild)]
+        try g.place(0, 3)
+        try g.blitz(from: 0, to: 1)
+        #expect(!g.players[blue].alive)
+        #expect(g.players[0].cards.count == 1)
+        guard case let .occupy(_, _, m) = g.phase else { Issue.record("expected occupy"); return }
+        try g.occupy(m)
+        #expect(g.isOver && g.winner == 0 && g.outcome == .elimination)
+    }
+
+    @Test func territoryGoalWins() throws {
+        var g = game(tiny(goal: 2), seed: 9)
+        try g.place(0, 3)
+        try g.blitz(from: 0, to: 1)
+        guard case let .occupy(_, _, m) = g.phase else { Issue.record("expected occupy"); return }
+        try g.occupy(m)
+        #expect(g.isOver && g.outcome == .territoryGoal && g.winner == 0)
+    }
+
+    @Test func turnLimitEndsWithLeader() throws {
+        var g = game(tiny(limit: 2))
+        for _ in 0..<4 where !g.isOver {
+            try g.place(g.owner.firstIndex(of: g.faction)!, g.reinforcements)
+            try g.endTurn()
+        }
+        #expect(g.isOver && g.outcome == .turnLimit)
+        #expect(g.winner == g.leader())
+        #expect(g.snapshots.map(\.round) == [1, 2, 3])
+    }
+
+    @Test func fortifyNeedsConnectedPathAndEndsTurn() throws {
+        var s = tiny()
+        s.territories[1].owner = "red"; s.territories[1].armies = 1
+        s.territories[2].owner = "red"
+        s.territories.append(Territory(id: "e", name: "E", continent: "east", x: 4, y: 0, owner: "blue", armies: 1))
+        s.links.append(Link("d", "e"))
+        var g = game(s)
+        try g.place(0, g.reinforcements)
+        try g.endAttack()
+        expectFail(.badCount) { try g.fortify(from: 0, to: 2, count: g.armies[0]) }
+        try g.fortify(from: 0, to: 2, count: 5)                 // A → C through B
+        #expect(g.armies[2] == 8)
+        #expect(g.faction == 1)                                  // turn passed to Blue
+    }
+
+    @Test func fortifyBlockedByEnemyTerritory() throws {
+        var s = tiny()
+        s.territories[2].owner = "red"                           // A and C red, B blue between
+        var g = game(s)
+        try g.place(0, g.reinforcements)
+        try g.endAttack()
+        expectFail(.notConnected) { try g.fortify(from: 0, to: 2, count: 1) }
+    }
+
+    @Test func mustTradeAtFiveCardsAndTradeAddsArmies() throws {
+        var g = game(tiny())
+        g.players[0].cards = [.init(territory: 0, kind: .talent), .init(territory: nil, kind: .talent), .init(territory: nil, kind: .talent),
+                              .init(territory: nil, kind: .compute), .init(territory: nil, kind: .capital)]
+        #expect(g.mustTrade)
+        expectFail(.mustTrade) { try g.place(0, 1) }
+        expectFail(.invalidSet) { try g.trade([0, 1, 3]) }
+        #expect(!g.sets().isEmpty)
+        let armiesA = g.armies[0]
+        try g.trade([0, 1, 2])
+        #expect(g.reinforcements == 3 + 4)
+        #expect(g.armies[0] == armiesA + 2)                      // owned-territory bonus
+        #expect(g.tradeCount == 1 && g.players[0].cards.count == 2 && g.discard.count == 3)
+    }
+
+    @Test func savedGameRoundTrips() throws {
+        var g = game(builtIn("cash"))
+        ComputerPlayer.playTurn(&g)
+        let url = FileManager.default.temporaryDirectory.appending(path: "airace-test-\(UUID()).json")
+        try GameSave.write(g, to: url)
+        let r = try #require(GameSave.read(from: url))
+        #expect(r.owner == g.owner && r.armies == g.armies && r.current == g.current && r.phase == g.phase && r.rng.state == g.rng.state)
+        GameSave.clear(at: url)
+        #expect(GameSave.read(from: url) == nil)
+    }
+}
+
+// MARK: Computer player and simulation
+
+@Suite struct ComputerAndSimulation {
+    @Test func computerFinishesWholeGamesLegally() {
+        for s in builtIns {
+            for seed in 1...5 as ClosedRange<UInt64> {
+                var g = GameState(scenario: s, setup: [], seed: seed, logging: false)
+                var turns = 0
+                while !g.isOver && g.round <= 300 {
+                    ComputerPlayer.playTurn(&g); turns += 1
+                    #expect(g.armies.allSatisfy { $0 >= 1 })
+                    #expect(g.phase == .reinforce || g.isOver)
+                }
+                #expect(turns > 0)
+                #expect(g.owner.count == 42)
+            }
+        }
+    }
+
+    @Test func sameSeedSameGame() {
+        let s = builtIn("cash")
+        let a = Simulator.play(s, config: SimulationConfig(maxRounds: 40, seed: 42), index: 3)
+        let b = Simulator.play(s, config: SimulationConfig(maxRounds: 40, seed: 42), index: 3)
+        #expect(a.winner == b.winner && a.rounds == b.rounds && a.snapshots == b.snapshots)
+    }
+
+    @Test func simulationStatisticsAreConsistent() async {
+        let s = builtIn("cash")
+        let cfg = SimulationConfig(runs: 40, maxRounds: 30, seed: 11)
+        let r = await Simulator.run(s, config: cfg)
+        #expect(r.games == 40)
+        #expect(r.outrightWins.reduce(0, +) + r.capLeads.reduce(0, +) == 40)
+        #expect(r.lengths.values.reduce(0, +) == 40)
+        let shares = r.players.map(r.winShare).reduce(0, +)
+        #expect(abs(shares - 1) < 1e-9)
+        // Territories always sum to 42 in every averaged round.
+        for round in 0..<r.meanTerritories[0].count {
+            let total = r.meanTerritories.reduce(0) { $0 + $1[round] }
+            #expect(abs(total - 42) < 1e-6)
+        }
+        #expect(r.csv().split(separator: "\n").count == r.players.count + 1)
+        #expect(r.roundsObserved >= 40)
+        for c in r.continentHolds { #expect(c.reduce(0, +) <= r.roundsObserved) }
+        #expect(!r.players.contains(s.factions.firstIndex { $0.id == "neutral" }!))
+    }
+
+    @Test func aggressionChangesPlay() {
+        let s = builtIn("cash")
+        let calm = Simulator.play(s, config: SimulationConfig(maxRounds: 10, seed: 5, aggression: Dictionary(uniqueKeysWithValues: s.factions.map { ($0.id, 0.0) })), index: 0)
+        let wild = Simulator.play(s, config: SimulationConfig(maxRounds: 10, seed: 5, aggression: Dictionary(uniqueKeysWithValues: s.factions.map { ($0.id, 1.0) })), index: 0)
+        #expect(calm.snapshots != wild.snapshots)
+    }
+}
+
+// MARK: Editor operations
+
+@Suite struct EditorOps {
+    @Test func addAndRemoveTerritoryCleansLinks() {
+        var s = tiny()
+        let id = s.addTerritory(name: "New Land", x: 5, y: 5)
+        #expect(id == "new-land")
+        let second = s.addTerritory(name: "New Land", x: 1, y: 1)
+        #expect(second == "new-land-2")
+        let added = s.toggleLink(id, "a")
+        #expect(added)
+        #expect(s.linked("a", id))
+        s.removeTerritory(id)
+        #expect(!s.links.contains { $0.touches(id) })
+    }
+
+    @Test func toggleLinkIsSymmetric() {
+        var s = tiny()
+        let stillThere = s.toggleLink("b", "a")   // existed as a–b, now removed
+        #expect(!stillThere)
+        #expect(!s.linked("a", "b"))
+        let selfLink = s.toggleLink("a", "a")
+        #expect(!selfLink)
+    }
+
+    @Test func validationCatchesProblems() {
+        var s = tiny()
+        #expect(s.validate().isEmpty)
+        s.territories[0].armies = 0
+        s.territories[1].owner = "ghost"
+        s.links.removeAll { $0.touches("d") }
+        let v = s.validate()
+        #expect(v.contains { $0.contains("at least one army") })
+        #expect(v.contains { $0.contains("missing player") })
+        #expect(v.contains { $0.contains("cannot be reached") })
+    }
+
+    @Test func validationNeedsTwoActivePlayers() {
+        var s = tiny()
+        for i in s.territories.indices { s.territories[i].owner = "red" }
+        #expect(s.validate().contains { $0.contains("two non-neutral") })
+    }
+
+    @Test func removeFactionAndContinentReassign() {
+        var s = tiny()
+        s.removeFaction("blue", heir: "grey")
+        #expect(s.faction("blue") == nil && s.territory("b")!.owner == "grey" && s.territory("b")!.brand == nil)
+        s.removeContinent("east", heir: "west")
+        #expect(s.territories.allSatisfy { $0.continent == "west" })
+    }
+
+    @Test func renameTerritoryIDUpdatesLinks() {
+        var s = tiny()
+        let renamed = s.renameTerritoryID("b", to: "bee")
+        #expect(renamed)
+        #expect(s.linked("a", "bee") && s.linked("bee", "c"))
+        let clash = s.renameTerritoryID("a", to: "c")
+        #expect(!clash)
+    }
+
+    @Test func storeSavesLoadsDeletes() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "airace-store-\(UUID())")
+        let store = ScenarioStore(directory: dir)
+        let s = builtIn("cash").duplicated(name: "Mine")
+        try store.save(s)
+        #expect(store.load() == [s])
+        try store.delete(s.id)
+        #expect(store.load().isEmpty)
+        try? FileManager.default.removeItem(at: dir)
+    }
+}

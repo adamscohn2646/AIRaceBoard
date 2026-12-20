@@ -1,0 +1,65 @@
+# Game design
+
+The board comes from the "AI Race Board" design conversation (12 November to 20 December 2026). This file records the final decisions the app implements. Where the conversation left something open, the app's choice is marked **(judgment call)**.
+
+## The metaphor
+
+| Board | Meaning |
+|---|---|
+| Territory | Market share: a claim on future cash. |
+| Armies | Cash on hand: what a player can spend now to take territory. In the first scenario, local strength instead. |
+| Continent bonus | Monopoly rent for holding a whole market. |
+| Neutral | A chokepoint everyone passes through and nobody commands (TSMC fabrication, Broadcom custom silicon). Neutrals defend but never take turns. |
+
+| Continent | Market | Bonus |
+|---|---|---|
+| North America | Chips | 5 |
+| Europe | Enterprise and API models | 5 |
+| Asia | Consumer models | 7 |
+| South America | Real-world AI | 2 |
+| Africa | Open weights | 3 |
+| Australia | Space: launch and orbital compute | 2 |
+
+The bonuses are classic Risk values. Each scenario can change them in the editor.
+
+## Scenarios
+
+All three use the original 42 territories, their names, and the 83 classic borders, including the Alaska–Kamchatka wrap and the Brazil–North Africa crossing.
+
+1. **Local strength (first draft).** The first board, with armies on a 1 to 5 judgment of strength per square. Its state is after the conversation's edits: Tesla on Peru and Argentina, Waymo on Venezuela, China on Brazil, Musk holding all of Australia, and two Asian squares moved from Google to Anthropic (India 3 and Irkutsk 2). Waymo is its own gray player.
+2. **Cash on hand (16 November 2026).** Armies are scaled to cash with Google at 30. It matches the published board and standings images square for square, and a unit test checks every player's totals against the image.
+3. **Amazon enters with Ergo (December 2026).** The cash board with the Hyperscalers split. **(judgment call)** Microsoft keeps Quebec and its 9 armies, because the 9 came from Microsoft's cash alone. Amazon's open-weight Ergo goes after enterprise through AWS and takes Western Europe from Anthropic. You said the target is Europe; the conversation listed "Amazon takes one European square" as an option. Amazon's 6 armies are a placeholder, since its cash figure was never pulled. Change any of these in the editor.
+
+## Rules (classic Risk with the metaphor)
+
+- **Turn order:** the scenario's player order, or shuffled. Factions with no territory, and neutrals, are skipped.
+- **Reinforce:** the larger of 3 and territories ÷ 3, plus the bonus for every continent you hold entirely. Place them on your own territories.
+- **Cards:** you draw one card at the end of any turn in which you took a territory. Each territory's card is Talent, Compute or Capital, and there are two Breakthrough wilds. A set is three of a kind, one of each, or any two plus a Breakthrough. Sets pay 4, 6, 8, 10, 12, 15, then 5 more each time. You get +2 armies on one of your territories named on a traded card. With five or more cards you must trade before placing.
+- **Attack:** from a territory with at least 2 armies into an adjacent enemy. The attacker rolls 1–3 dice (always leaving one army behind) and the defender rolls up to 2. The highest dice are compared pairwise, and ties go to the defender. Blitz repeats the roll until the target falls or the attacker is down to one army. You may attack as many times as you like.
+- **Move in:** after a capture, move at least as many armies as dice rolled, and at most all but one.
+- **Elimination:** you take the eliminated player's cards. Holding six or more after that forces immediate trades.
+- **Fortify:** one move per turn between two of your territories connected through your own territory. This is the modern path rule; the original Risk rule was adjacent only.
+- **Winning:** be the last non-neutral player standing, or reach the scenario's territory goal, if set. If a round limit is set, the leader by territories, then armies, wins when it runs out.
+- **Brands:** labels such as "xAI" on Siam or "Tesla" on Peru show only while the original holder keeps the square.
+
+## Computer player
+
+Each move is a heuristic: one step at a time, so the UI can animate it.
+- **Reinforce:** stack the border square with the best mix of a valuable target and enemy pressure.
+- **Attack:** go after the square with the best ratio of armies to defenders, weighted by how close it brings you to a whole continent, whether it breaks a rival's monopoly, and whether it finishes off a weak player.
+- **Aggression** runs from 0 (cautious) to 1 (aggressive) and lowers the odds the player needs before attacking.
+- **Move in:** move everything forward unless the square you left is still threatened.
+- **Fortify:** move the largest interior stack to the most pressured border.
+
+## Monte Carlo
+
+Each game uses seed + index, so any run reproduces exactly on any platform. Games still running at the round cap are scored for the leader and counted separately as cap leads. Statistics:
+- win share
+- elimination rate
+- game length histogram
+- mean territories and armies per round, with each finished game's final state carried forward
+- share of all rounds in which each player held each continent's monopoly
+
+## Not built
+
+The conversation raised two ideas you didn't pick in the setup questions: a cash reserve track off the board, and a hyperscaler rule letting a hyperscaler attack any square whose model it hosts. The editor can still draw any extra border, such as a "cloud channel" from Quebec to Europe.

@@ -1,0 +1,66 @@
+# AI Race Board
+
+A strategy board game about the AI industry, played on the classic 42-territory world map. It is a native SwiftUI app for macOS, iPhone and iPad, with a scenario editor and a Monte Carlo simulator.
+
+- **Territory** is market share: future cash.
+- **Armies** are cash on hand.
+- **A whole continent** pays monopoly rent: bonus armies every turn.
+
+The game design, the scenarios and the rules are in [docs/game-design.md](docs/game-design.md).
+
+## What's in the app
+
+| Area | What it does |
+|---|---|
+| Scenario library | Three built-in boards from the design conversation, plus your own. Built-ins are read-only; editing one makes a copy. Import and export as JSON. |
+| Tracker view | Board, Standings and Continents tabs in the style of the published images. Exports the eight PNGs (board, standings, six continents). |
+| Play | Set each faction to human or computer (pass-and-play for several humans), with an aggression setting for computer players. Classic turns: reinforce, attack with dice (Roll or Blitz), move in, one fortify move, and cards. Autosaves after every action and turn. |
+| Simulate | Plays N all-computer games across every core. Charts win share (outright wins vs. leading at the round cap), mean territories and armies by round, game length, eliminations, and how often each player held each continent's monopoly. Exports CSV and a chart image. Seeded and repeatable. |
+| Editor | Select, Move (drag territories and continent labels), Borders (tap two territories to add or remove a border), Add (tap empty space). An inspector edits every field of territories, players, continents, the scenario and how the game ends. Includes Undo, Save, Discard, and a Check pane that validates the board. |
+
+## Build and run
+
+Requires Xcode 26 or later (built with Xcode 27.3, Swift 6). macOS 15+ and iOS/iPadOS 18+.
+
+```bash
+open AIRaceBoard.xcodeproj
+```
+
+From the command line:
+
+```bash
+xcodebuild -project AIRaceBoard.xcodeproj -scheme AIRaceBoard -destination 'platform=macOS' build
+```
+
+```bash
+xcodebuild -project AIRaceBoard.xcodeproj -scheme AIRaceBoard -destination 'generic/platform=iOS Simulator' build
+```
+
+To run on a physical iPhone or iPad, set your team under Signing & Capabilities.
+
+## Tests
+
+```bash
+cd AIRaceKit && swift test
+```
+
+There are 42 tests:
+- **Core (34):** scenario data checked against the PDF's standings, the classic map shape, every rule (reinforcements, continent bonus, dice, ties to the defender, conquest and the minimum move, elimination and card transfer, the trade schedule, set rules, forced trades, fortify paths, the territory goal, the round limit, neutrals), whole computer games on every scenario, deterministic seeding, simulation statistics, editor operations and validation, and save/load.
+- **UI layer (8):** the game controller driven by taps, the computer playing a game to the end, card trading, image and JSON export, and the library's duplicate, import and delete with built-in protection.
+
+## Layout
+
+```
+AIRaceBoard.xcodeproj      one multiplatform app target (macOS + iOS)
+App/                       @main entry and asset catalog (icon, accent)
+AIRaceKit/                 Swift package: all code lives here
+  Sources/AIRaceCore/      no UI: model, rules engine, computer player, simulator, storage
+    Resources/*.json       the three built-in scenarios
+  Sources/AIRaceUI/        SwiftUI, shared by every platform
+  Tests/
+docs/game-design.md        rules and scenario decisions
+```
+
+`AIRaceCore` has no UI dependency, so the engine and simulator can be reused from a command-line tool or a server.
+
+Scenarios are plain JSON (see `AIRaceKit/Sources/AIRaceCore/Resources/cash.json`). Updating the board after news is a data edit, done in the app's editor or by hand.
