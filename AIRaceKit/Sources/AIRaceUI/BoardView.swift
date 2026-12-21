@@ -91,13 +91,8 @@ struct BoardCanvas: View {
         ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 16), with: .color(Theme.panel))
 
         for c in scenario.continents {
-            let pts = hull(scenario.territories.filter { $0.continent == c.id }.map { CGPoint(x: $0.x, y: $0.y) })
-            guard let first = pts.first else { continue }
-            var path = Path()
-            // One territory: a zero-length segment, which the round-capped stroke draws as a blob.
-            path.move(to: first); (pts.count > 1 ? Array(pts.dropFirst()) : [first]).forEach { path.addLine(to: $0) }; path.closeSubpath()
-            ctx.fill(path, with: .color(Theme.hull))
-            ctx.stroke(path, with: .color(Theme.hull), style: StrokeStyle(lineWidth: 112, lineCap: .round, lineJoin: .round))
+            Blob.draw(scenario.territories.filter { $0.continent == c.id }.map { CGPoint(x: $0.x, y: $0.y) },
+                      in: &ctx, color: Theme.hull, padding: 112)
         }
         for c in scenario.continents {
             ctx.draw(Text(c.name.uppercased()).font(.system(size: 14, weight: .bold)).tracking(1.6).foregroundStyle(Theme.text),
@@ -140,9 +135,22 @@ struct BoardCanvas: View {
             ctx.opacity = 1
         }
     }
+}
+
+/// A rounded region around points: their convex hull, filled and stroked with a wide round pen.
+enum Blob {
+    static func draw(_ points: [CGPoint], in ctx: inout GraphicsContext, color: Color, padding: CGFloat) {
+        let pts = hull(points)
+        guard let first = pts.first else { return }
+        var path = Path()
+        // One point: a zero-length segment, which the round-capped stroke draws as a blob.
+        path.move(to: first); (pts.count > 1 ? Array(pts.dropFirst()) : [first]).forEach { path.addLine(to: $0) }; path.closeSubpath()
+        ctx.fill(path, with: .color(color))
+        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: padding, lineCap: .round, lineJoin: .round))
+    }
 
     /// Andrew's monotone chain convex hull.
-    private func hull(_ p: [CGPoint]) -> [CGPoint] {
+    static func hull(_ p: [CGPoint]) -> [CGPoint] {
         let pts = p.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
         guard pts.count > 2 else { return pts }
         func cross(_ o: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }

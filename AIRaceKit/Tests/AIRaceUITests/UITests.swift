@@ -79,6 +79,44 @@ import AIRaceCore
         #expect(try ScenarioStore.decode(json.data) == cash)
     }
 
+    @Test func dispositionImagesRender() throws {
+        let ipo = ScenarioStore.builtIns().first { $0.id == "anthropic-ipo-credit-crunch" }!
+        let files = Exporter.images(ipo)
+        let d = try #require(files.first { $0.name == "dispositions.png" })
+        #expect(d.data.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        if let dir = ProcessInfo.processInfo.environment["AIRACE_EXPORT_DIR"] {
+            try d.data.write(to: URL(fileURLWithPath: dir).appending(path: "dispositions.png"))
+        }
+        // The rings render for every player, including neutrals.
+        for f in ipo.factions {
+            #expect(ImageRenderer(content: PlayerRings(scenario: ipo, focus: .constant(f.id)).frame(width: 500)).cgImage != nil)
+        }
+    }
+
+    @Test func matrixShowsOnlyTheLowerLeft() throws {
+        // Two players, allies: one row (the second player), one column (the first). The square above the diagonal stays empty.
+        var s = cash
+        s.relations = []
+        s.setDisposition(s.factions[0].id, s.factions[1].id, .allies)
+        let r = ImageRenderer(content: DispositionMatrix(scenario: s, width: 600).background(Color.black))
+        r.scale = 1
+        let img = try #require(r.cgImage)
+        let (w, h) = (img.width, img.height)
+        let ctx = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        func rgb(_ x: Int, _ y: Int) -> [UInt8] { let i = (y * w + x) * 4; return [px[i], px[i + 1], px[i + 2]] }
+        let order = s.dispositionOrder()
+        #expect(order.prefix(2) == [s.factions[0].id, s.factions[1].id])
+        // Matrix geometry: labels 92 wide, 70 above the first row, squares 38 (capped) across.
+        let cell = 38, x0 = 92, y0 = 70
+        let allies = rgb(x0 + cell / 2 - 8, y0 + cell / 2 - 8)
+        #expect(allies[1] > allies[0] && allies[1] > 100, "row 1 col 0 is the green Allies square: \(allies)")
+        #expect(rgb(x0 + cell + cell / 2, y0 + cell / 2) == [0, 0, 0], "row 1 col 1 is on the diagonal: nothing drawn")
+        #expect(rgb(x0 + 2 * cell + cell / 2, y0 + cell / 2) == [0, 0, 0], "above the diagonal: nothing drawn")
+    }
+
     @Test func colorHexRoundTrips() {
         #expect(Color(hex: "#CC6B3D").hex == "#CC6B3D")
         #expect(Color(hex: "#F00").hex == "#FF0000")

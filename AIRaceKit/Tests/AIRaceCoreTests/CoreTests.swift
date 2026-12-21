@@ -720,3 +720,45 @@ func firstTarget(_ s: Scenario) -> String? {
         }
     }
 }
+
+@Suite struct DispositionGeometry {
+    let ipo = builtIn("anthropic-ipo-credit-crunch")
+
+    @Test func alliancesAndMatrixOrder() {
+        let groups = ipo.alliances()
+        #expect(groups.filter { $0.count > 1 }.map { Set($0) } == [["openai", "microsoft"], ["google", "waymo"], ["spacex", "tesla"]])
+        #expect(groups.flatMap { $0 }.count == ipo.factions.count)
+        let order = ipo.dispositionOrder()
+        #expect(order.count == 13 && Set(order) == Set(ipo.factions.map(\.id)))
+        #expect(order.suffix(2) == ["tsmc", "broadcom"])
+        for g in groups where g.count > 1 {
+            let at = g.map { order.firstIndex(of: $0)! }.sorted()
+            #expect(at.last! - at.first! == g.count - 1, "\(g) sit side by side")
+        }
+        // Chains: A–B and B–C allies make one group of three.
+        var s = tiny()
+        s.factions.append(Faction(id: "green", name: "Green", shortName: "Green", color: "#00ff00"))
+        s.setDisposition("red", "blue", .allies); s.setDisposition("blue", "green", .allies)
+        #expect(s.alliances() == [["red", "blue", "green"], ["grey"]])
+    }
+
+    @Test func layoutDistanceFollowsDisposition() {
+        let p = ipo.dispositionLayout(), b = Board(ipo), i = b.factionIndex
+        #expect(p.count == 13)
+        #expect(p.allSatisfy { (0...1.000001).contains($0.x) && (0...1.000001).contains($0.y) })
+        #expect(p.map(\.x).min()! < 1e-9 && abs(p.map(\.x).max()! - 1) < 1e-9)   // long axis across, 0...1
+        func dist(_ a: String, _ c: String) -> Double { hypot(p[i[a]!].x - p[i[c]!].x, p[i[a]!].y - p[i[c]!].y) }
+        #expect(dist("tesla", "spacex") < dist("google", "spacex"))   // allies closer than partners
+        #expect(dist("google", "spacex") < dist("openai", "spacex"))  // partners closer than enemies
+        #expect(dist("anthropic", "google") < dist("anthropic", "nvidia"))
+        var allies = 0.0, enemies = 0.0, a = 0.0, e = 0.0
+        for x in 0..<13 { for y in 0..<13 where y > x {
+            switch b.dispositions[x][y] { case .allies: allies += dist(ipo.factions[x].id, ipo.factions[y].id); a += 1
+            case .enemies: enemies += dist(ipo.factions[x].id, ipo.factions[y].id); e += 1
+            default: break }
+        } }
+        #expect(allies / a < enemies / e / 3)
+        #expect(ipo.dispositionLayout().map(\.x) == p.map(\.x))   // deterministic
+        #expect(tiny().dispositionLayout().count == 3)
+    }
+}

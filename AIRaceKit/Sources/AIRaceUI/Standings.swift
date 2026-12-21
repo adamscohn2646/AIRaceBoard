@@ -67,38 +67,6 @@ extension ContinentCard {
     }
 }
 
-/// The non-default dispositions, grouped Allies, Partners, Enemies. Everyone else is Competitors.
-struct DispositionsCard: View {
-    let scenario: Scenario
-    var body: some View {
-        Tile {
-            CardTitle(scenario: scenario, title: "Dispositions")
-            ForEach(Disposition.allCases.filter { $0 != .competitors }, id: \.self) { d in
-                let pairs = scenario.relations.filter { $0.disposition == d }
-                if !pairs.isEmpty {
-                    Eyebrow(text: d.title).padding(.top, 6)
-                    VStack(spacing: 0) {
-                        ForEach(pairs, id: \.self) { r in
-                            Divider().overlay(Theme.rule)
-                            HStack(spacing: 8) {
-                                Dot(color: Theme.color(scenario.faction(r.a))); Text(scenario.faction(r.a)?.shortName ?? r.a)
-                                Text("–").foregroundStyle(Theme.muted)
-                                Dot(color: Theme.color(scenario.faction(r.b))); Text(scenario.faction(r.b)?.shortName ?? r.b)
-                                Spacer()
-                            }
-                            .foregroundStyle(Theme.text).padding(.vertical, 6)
-                        }
-                    }
-                }
-            }
-            Text(scenario.relations.isEmpty ? "Every pair of players are Competitors." : "Every other pair are Competitors.")
-                .font(.footnote).foregroundStyle(Theme.muted).padding(.top, 6)
-            Text("Computer players never attack Allies (until only Allies are left) and move armies through their land; attack Partners only when no one else can be attacked; and prefer Enemies as targets when the odds are similar.")
-                .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 struct CardTitle: View {
     let scenario: Scenario
     let title: String
@@ -138,7 +106,7 @@ struct ScenarioOverview: View {
                     }
                 }
             case .dispositions:
-                ScrollView { DispositionsCard(scenario: scenario).frame(maxWidth: 640) }
+                ScrollView { DispositionsPanel(scenario: scenario).frame(maxWidth: 960) }
             }
         }
     }

@@ -33,7 +33,7 @@ All three use the original 42 territories, their names, and the 83 classic borde
 
 ## Dispositions
 
-Every pair of players is Allies, Partners, Competitors or Enemies. Competitors is the default, so a scenario lists only the exceptions. Edit them per player in the editor; the tracker's Dispositions tab lists them.
+Every pair of players is Allies, Partners, Competitors or Enemies. Competitors is the default, so a scenario lists only the exceptions. Edit them per player in the editor. The tracker's Dispositions tab shows them three ways: a distance graph (a stress layout where Allies sit 1 apart, Partners 2.6, Competitors 4.2 and Enemies 6, with each alliance shaded), one player in the middle with everyone else on rings from Allies to Enemies (tap a player in the graph to open it), and a matrix of every pair, lower-left triangle only, with alliances side by side.
 - **Allies:** computer players never attack each other. Anyone may move armies through an ally's land when fortifying, including human players. **(judgment call)** When nothing but allies is left on the board, the alliance breaks down and they fight; otherwise the game would never end.
 - **Partners:** computer players attack each other only when they have no acceptable attack on anyone else.
 - **Competitors:** normal targeting.
