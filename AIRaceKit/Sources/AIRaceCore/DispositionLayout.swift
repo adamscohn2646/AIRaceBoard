@@ -3,6 +3,9 @@ import Foundation
 /// Geometry for the disposition views: alliance groups, a matrix order, and a distance layout.
 public extension Scenario {
 
+    /// The same board with every pair Competitors: classic play, for seeing what dispositions change.
+    var withoutDispositions: Scenario { var s = self; s.relations = []; return s }
+
     /// Players joined by chains of Allies ties, in player order. Players with no ally are groups of one.
     func alliances() -> [[String]] {
         let ids = factions.map(\.id)

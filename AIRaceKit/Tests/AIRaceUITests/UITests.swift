@@ -93,6 +93,17 @@ import AIRaceCore
         }
     }
 
+    @Test func comparisonRenders() async throws {
+        let ipo = ScenarioStore.builtIns().first { $0.id == "anthropic-ipo-credit-crunch" }!
+        let on = await Simulator.run(ipo, config: SimulationConfig(runs: 20, maxRounds: 15, seed: 2))
+        let off = await Simulator.run(ipo, config: SimulationConfig(runs: 20, maxRounds: 15, seed: 2, useDispositions: false))
+        let png = Exporter.png(DispositionComparison(on: on, off: off), width: 900)
+        #expect(png?.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)
+        if let dir = ProcessInfo.processInfo.environment["AIRACE_EXPORT_DIR"], let png {
+            try png.write(to: URL(fileURLWithPath: dir).appending(path: "comparison.png"))
+        }
+    }
+
     @Test func matrixShowsOnlyTheLowerLeft() throws {
         // Two players, allies: one row (the second player), one column (the first). The square above the diagonal stays empty.
         var s = cash

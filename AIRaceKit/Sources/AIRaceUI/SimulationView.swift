@@ -12,6 +12,11 @@ struct SimulationView: View {
     @State private var total = 0
     @State private var running: Task<Void, Never>?
     @State private var result: SimulationResult?
+    /// The same run with dispositions off, when comparing.
+    @State private var without: SimulationResult?
+    @State private var mode = DispositionMode.on
+    /// In a comparison, which run's full charts to show.
+    @State private var detailOn = true
     @State private var exportCSV = false
     @State private var exportPNG = false
 
@@ -26,7 +31,16 @@ struct SimulationView: View {
                 if running != nil {
                     ProgressView(value: Double(min(done, total)), total: Double(max(1, total))) { Text("Played \(done) of \(total) games") }
                 }
-                if let r = result { SimulationResults(result: r) }
+                if let r = result {
+                    if let off = without {
+                        DispositionComparison(on: r, off: off)
+                        Picker("Details", selection: $detailOn) {
+                            Text("Details: dispositions on").tag(true); Text("Details: dispositions off").tag(false)
+                        }
+                        .pickerStyle(.segmented).frame(maxWidth: 480)
+                    }
+                    SimulationResults(result: shown ?? r)
+                }
             }
             .padding()
         }
@@ -39,10 +53,9 @@ struct SimulationView: View {
             }
         }
         // One exporter per view: SwiftUI presents only one fileExporter attached to the same view.
-        .background(Color.clear.fileExporter(isPresented: $exportCSV, document: exportCSV ? result.map { ExportFile(data: Data($0.csv().utf8), name: "simulation.csv") } : nil,
+        .background(Color.clear.fileExporter(isPresented: $exportCSV, document: exportCSV ? csvFile : nil,
                                              contentType: .commaSeparatedText, defaultFilename: "simulation") { library.report($0) })
-        .background(Color.clear.fileExporter(isPresented: $exportPNG, document: exportPNG ? result.flatMap { r in
-            Exporter.png(Tile { SimulationResults(result: r) }, width: 1100).map { ExportFile(data: $0, name: "simulation.png") } } : nil,
+        .background(Color.clear.fileExporter(isPresented: $exportPNG, document: exportPNG ? pngFile : nil,
                                              contentType: .png, defaultFilename: "simulation") { library.report($0) })
         .onDisappear { running?.cancel() }
     }
@@ -64,9 +77,20 @@ struct SimulationView: View {
                     TextField("Seed", value: $config.seed, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
                 }
                 GridRow { Text("Order"); Toggle("Shuffle turn order each game", isOn: $config.shuffleOrder) }
+                if !scenario.relations.isEmpty {
+                    GridRow {
+                        Text("Dispositions")
+                        Picker("Dispositions", selection: $mode) { ForEach(DispositionMode.allCases, id: \.self) { Text($0.rawValue) } }
+                            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300)
+                    }
+                }
             }
             .foregroundStyle(Theme.text)
             .disabled(running != nil).opacity(running != nil ? 0.5 : 1)
+            if !scenario.relations.isEmpty {
+                Text("Off plays every pair as Competitors: no alliances, and armies move only through their own land. Compare plays the same games with the same seeds both ways.")
+                    .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
             DisclosureGroup("Aggression per player") {
                 ForEach(players) { f in
                     HStack {
@@ -82,7 +106,8 @@ struct SimulationView: View {
             }
             HStack {
                 if running == nil {
-                    Button { run() } label: { Label("Run \(config.runs) games", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                    Button { run() } label: { Label(mode == .compare ? "Run \(config.runs) games each way" : "Run \(config.runs) games", systemImage: "play.fill") }
+                        .buttonStyle(.borderedProminent)
                         .disabled(!problems.isEmpty)
                 } else {
                     Button("Cancel", role: .cancel) { running?.cancel() }
@@ -93,16 +118,90 @@ struct SimulationView: View {
 
     private var problems: [String] { scenario.validate() }
 
+    private var shown: SimulationResult? { without != nil && !detailOn ? without : result }
+
+    private var csvFile: ExportFile? {
+        guard let r = result else { return nil }
+        let text = without.map { SimulationResult.comparisonCSV(on: r, off: $0) } ?? r.csv()
+        return ExportFile(data: Data(text.utf8), name: "simulation.csv")
+    }
+
+    private var pngFile: ExportFile? {
+        guard let r = shown ?? result else { return nil }
+        let card = VStack(spacing: 16) {
+            if let on = result, let off = without { DispositionComparison(on: on, off: off) }
+            Tile { SimulationResults(result: r) }
+        }
+        return Exporter.png(card, width: 1100).map { ExportFile(data: $0, name: "simulation.png") }
+    }
+
     private func run() {
         guard problems.isEmpty else { return }
+        // A scenario without dispositions plays the same either way, so it always runs once.
+        let m = scenario.relations.isEmpty ? .on : mode
         done = 0
-        total = config.runs
-        result = nil
-        let s = scenario, c = config
+        total = m == .compare ? 2 * config.runs : config.runs
+        result = nil; without = nil; detailOn = true
+        let s = scenario, runs = config.runs
+        var c = config
+        c.useDispositions = m != .off
         running = Task {
             let r = await Simulator.run(s, config: c) { n in Task { @MainActor in done = max(done, n) } }
-            if !Task.isCancelled { result = r }
+            guard !Task.isCancelled else { running = nil; return }
+            if m == .compare {
+                c.useDispositions = false
+                let off = await Simulator.run(s, config: c) { n in Task { @MainActor in done = max(done, runs + n) } }
+                guard !Task.isCancelled else { running = nil; return }
+                without = off
+            }
+            result = r
             running = nil
+        }
+    }
+}
+
+enum DispositionMode: String, CaseIterable { case on = "On", off = "Off", compare = "Compare" }
+
+/// Dispositions on vs off: win share per player from the same games and seeds, and the change.
+struct DispositionComparison: View {
+    let on: SimulationResult
+    let off: SimulationResult
+    private var s: Scenario { on.scenario }
+    private var players: [Int] { on.players.sorted { on.winShare($0) > on.winShare($1) } }
+
+    var body: some View {
+        Tile {
+            Text("Dispositions on vs off").font(.title3.bold()).foregroundStyle(Theme.text)
+            Text("\(on.games) games each way with the same seeds; only dispositions differ. Mean length \(on.meanLength, specifier: "%.1f") rounds on, \(off.meanLength, specifier: "%.1f") off.")
+                .font(.callout).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            Chart {
+                ForEach(players, id: \.self) { f in
+                    BarMark(x: .value("Win share", on.winShare(f)), y: .value("Player", s.factions[f].shortName))
+                        .foregroundStyle(Theme.color(s.factions[f])).position(by: .value("Dispositions", "On"))
+                    BarMark(x: .value("Win share", off.winShare(f)), y: .value("Player", s.factions[f].shortName))
+                        .foregroundStyle(Theme.color(s.factions[f]).opacity(0.35)).position(by: .value("Dispositions", "Off"))
+                }
+            }
+            .chartXAxis { AxisMarks(format: FloatingPointFormatStyle<Double>.Percent()) }
+            .frame(height: CGFloat(players.count) * 40 + 40)
+            Text("Solid: dispositions on. Faded: off. Win share counts outright wins and leads at the round cap.").font(.caption).foregroundStyle(Theme.muted)
+            Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 8) {
+                GridRow {
+                    Eyebrow(text: "Player").gridColumnAlignment(.leading)
+                    Eyebrow(text: "On"); Eyebrow(text: "Off"); Eyebrow(text: "Change")
+                }
+                ForEach(players, id: \.self) { f in
+                    let change = (on.winShare(f) - off.winShare(f)) * 100
+                    GridRow {
+                        HStack { Dot(color: Theme.color(s.factions[f])); Text(s.factions[f].shortName) }
+                        Text(on.winShare(f), format: .percent.precision(.fractionLength(1)))
+                        Text(off.winShare(f), format: .percent.precision(.fractionLength(1)))
+                        Text(String(format: "%+.1f pts", change))
+                            .foregroundStyle(abs(change) < 0.05 ? Theme.muted : change > 0 ? Disposition.allies.color : Disposition.enemies.color)
+                    }
+                    .monospacedDigit().foregroundStyle(Theme.text)
+                }
+            }
         }
     }
 }

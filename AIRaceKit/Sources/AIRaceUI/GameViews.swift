@@ -8,6 +8,7 @@ struct GameSetupView: View {
     let onStart: () -> Void
     @State private var setup: [PlayerSetup] = []
     @State private var shuffle = false
+    @State private var dispositions = true
     @State private var seed = String(UInt64.random(in: 1...999_999))
 
     private var players: [Faction] {
@@ -46,6 +47,12 @@ struct GameSetupView: View {
             }
             Section("Options") {
                 Toggle("Shuffle turn order", isOn: $shuffle)
+                if !scenario.relations.isEmpty {
+                    Toggle(isOn: $dispositions) {
+                        Text("Use dispositions")
+                        Text("Off: every pair plays as Competitors, with no alliances.")
+                    }
+                }
                 LabeledContent("Dice seed") {
                     TextField("Dice seed", text: $seed)
                         .multilineTextAlignment(.trailing)
@@ -56,7 +63,7 @@ struct GameSetupView: View {
             }
             Section {
                 Button {
-                    library.startGame(scenario, setup: setup, seed: UInt64(seed) ?? 1, shuffle: shuffle)
+                    library.startGame(dispositions ? scenario : scenario.withoutDispositions, setup: setup, seed: UInt64(seed) ?? 1, shuffle: shuffle)
                     onStart()
                 } label: { Label("Start game", systemImage: "play.fill").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)

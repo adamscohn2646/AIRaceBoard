@@ -10,9 +10,13 @@ public struct SimulationConfig: Codable, Hashable, Sendable {
     public var shuffleOrder: Bool
     /// Aggression per faction id; missing ids use 0.5.
     public var aggression: [String: Double]
+    /// Off plays the scenario with every pair Competitors (`Scenario.withoutDispositions`).
+    public var useDispositions: Bool
 
-    public init(runs: Int = 200, maxRounds: Int = 60, seed: UInt64 = 1, shuffleOrder: Bool = true, aggression: [String: Double] = [:]) {
+    public init(runs: Int = 200, maxRounds: Int = 60, seed: UInt64 = 1, shuffleOrder: Bool = true, aggression: [String: Double] = [:],
+                useDispositions: Bool = true) {
         self.runs = runs; self.maxRounds = maxRounds; self.seed = seed; self.shuffleOrder = shuffleOrder; self.aggression = aggression
+        self.useDispositions = useDispositions
     }
 }
 
@@ -68,6 +72,18 @@ public struct SimulationResult: Sendable {
         return rows.joined(separator: "\n") + "\n"
     }
 
+    /// One row per player: win share with dispositions on and off, and the change in percentage points.
+    /// Both runs should be the same scenario, games and seed, differing only in `useDispositions`.
+    public static func comparisonCSV(on: SimulationResult, off: SimulationResult) -> String {
+        var rows = ["faction,win_share_on,win_share_off,change_points,eliminated_on,eliminated_off"]
+        for f in on.players {
+            let a = on.winShare(f), b = off.winShare(f)
+            rows.append([csvField(on.scenario.factions[f].name), String(format: "%.4f", a), String(format: "%.4f", b),
+                         String(format: "%+.1f", (a - b) * 100), "\(on.eliminations[f])", "\(off.eliminations[f])"].joined(separator: ","))
+        }
+        return rows.joined(separator: "\n") + "\n"
+    }
+
     /// RFC 4180: quote a field holding a comma, quote or line break, doubling its quotes.
     static func csvField(_ s: String) -> String {
         s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
@@ -78,6 +94,7 @@ public enum Simulator {
 
     /// Plays one all-computer game to the end or the round cap. The scenario must pass `validate()`; `run` checks.
     public static func play(_ scenario: Scenario, config: SimulationConfig, index: Int) -> GameSummary {
+        let scenario = config.useDispositions ? scenario : scenario.withoutDispositions
         let setup = scenario.factions.map { PlayerSetup(factionID: $0.id, controller: .computer, aggression: config.aggression[$0.id] ?? 0.5) }
         var g = GameState(scenario: scenario, setup: setup, seed: config.seed &+ UInt64(index) &* 0x9E37_79B9, shuffleOrder: config.shuffleOrder, logging: false)
         g.roundLimit = min(scenario.turnLimit ?? .max, max(1, config.maxRounds))

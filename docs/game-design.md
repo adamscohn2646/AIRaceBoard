@@ -41,6 +41,8 @@ Every pair of players is Allies, Partners, Competitors or Enemies. Competitors i
 
 Dispositions steer computer players only; a human player can attack anyone.
 
+To measure what dispositions do, switch them off: a new game has a "Use dispositions" option, and the simulator runs On, Off or Compare. Off is the same board with every pair Competitors, so there are no alliances and armies move only through their own land. Compare plays the same games with the same seeds both ways and shows each player's win share on and off, and the change.
+
 ## Rules (classic Risk with the metaphor)
 
 - **Turn order:** the scenario's player order, or shuffled. Factions with no territory, and neutrals, are skipped.
@@ -72,6 +74,7 @@ Each game uses seed + index, so any run reproduces exactly on any platform. Game
 - game length histogram
 - mean territories and armies at the end of each round (round 0 is the starting board), with each finished game's final state carried forward
 - share of all rounds in which each player held each continent's monopoly
+- with Compare: win share with dispositions on and off, from the same seeds
 
 ## Not built
 

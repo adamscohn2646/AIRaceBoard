@@ -762,3 +762,42 @@ func firstTarget(_ s: Scenario) -> String? {
         #expect(tiny().dispositionLayout().count == 3)
     }
 }
+
+@Suite struct DispositionsOnOff {
+    let ipo = builtIn("anthropic-ipo-credit-crunch")
+
+    @Test func offIsTheSameBoardWithEveryPairCompetitors() {
+        let off = ipo.withoutDispositions
+        #expect(off.relations.isEmpty && off.validate().isEmpty)
+        #expect(off.territories == ipo.territories && off.factions == ipo.factions && off.links == ipo.links)
+        #expect(Board(off).dispositions.allSatisfy { $0.allSatisfy { $0 == .competitors } })
+        #expect(SimulationConfig().useDispositions)
+    }
+
+    @Test func simulationOffPlaysTheStrippedBoard() {
+        var c = SimulationConfig(maxRounds: 40, seed: 3)
+        c.useDispositions = false
+        for i in 0..<4 {
+            let a = Simulator.play(ipo, config: c, index: i)
+            let b = Simulator.play(ipo.withoutDispositions, config: SimulationConfig(maxRounds: 40, seed: 3), index: i)
+            #expect(a.snapshots == b.snapshots && a.winner == b.winner)
+        }
+        // Same seeds, dispositions on: different games.
+        let on = (0..<4).map { Simulator.play(ipo, config: SimulationConfig(maxRounds: 40, seed: 3), index: $0).snapshots }
+        let off = (0..<4).map { Simulator.play(ipo, config: c, index: $0).snapshots }
+        #expect(on != off)
+    }
+
+    @Test func comparisonCSV() async {
+        let on = await Simulator.run(ipo, config: SimulationConfig(runs: 30, maxRounds: 20, seed: 5))
+        let off = await Simulator.run(ipo, config: SimulationConfig(runs: 30, maxRounds: 20, seed: 5, useDispositions: false))
+        let rows = SimulationResult.comparisonCSV(on: on, off: off).split(separator: "\n")
+        #expect(rows.first == "faction,win_share_on,win_share_off,change_points,eliminated_on,eliminated_off")
+        #expect(rows.count == on.players.count + 1)
+        let spacex = rows.first { $0.hasPrefix("SpaceX") }!.split(separator: ",")
+        let i = ipo.factions.firstIndex { $0.id == "spacex" }!
+        #expect(Double(spacex[1])! == (on.winShare(i) * 10000).rounded() / 10000)
+        #expect(Double(spacex[3])! == ((on.winShare(i) - off.winShare(i)) * 1000).rounded() / 10)
+        #expect(spacex[0] == "\"SpaceX (incl. xAI)\"" || spacex[0] == "SpaceX (incl. xAI)")
+    }
+}
