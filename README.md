@@ -12,11 +12,11 @@ The game design, the scenarios and the rules are in [docs/game-design.md](docs/g
 
 | Area | What it does |
 |---|---|
-| Scenario library | Three built-in boards from the design conversation, plus your own. Built-ins are read-only; saving an edited one makes a copy. Import and export as JSON. |
-| Tracker view | Board, Standings and Continents tabs in the style of the published images. Exports the eight PNGs (board, standings, six continents). |
+| Scenario library | Four built-in boards (three from the design conversation, plus the Anthropic IPO and credit crunch board), plus your own. Built-ins are read-only; saving an edited one makes a copy. Import and export as JSON. |
+| Tracker view | Board, Standings, Continents and Dispositions tabs in the style of the published images. Exports the PNGs (board, standings, six continents, and dispositions when a scenario has any). |
 | Play | Set each faction to human or computer (pass-and-play for several humans), with an aggression setting for computer players. Classic turns: reinforce, attack with dice (Roll or Blitz), move in, one fortify move, and cards. Autosaves after every action and turn. |
 | Simulate | Plays N all-computer games across every core. Charts win share (outright wins vs. leading at the round cap), mean territories and armies by round, game length, eliminations, and how often each player held each continent's monopoly. Exports CSV and a chart image. Seeded and repeatable. |
-| Editor | Select, Move (drag territories and continent labels), Borders (tap two territories to add or remove a border), Add (tap empty space). An inspector edits every field of territories, players, continents, the scenario and how the game ends. Includes Undo, Save, Discard, and a Check pane that validates the board. |
+| Editor | Select, Move (drag territories and continent labels), Borders (tap two territories to add or remove a border), Add (tap empty space). An inspector edits every field of territories, players (including each player's disposition toward every other: Allies, Partners, Competitors or Enemies), continents, the scenario and how the game ends. Includes Undo, Save, Discard, and a Check pane that validates the board. |
 
 ## Build and run
 
@@ -44,8 +44,8 @@ To run on a physical iPhone or iPad, set your team under Signing & Capabilities.
 cd AIRaceKit && swift test
 ```
 
-There are 64 tests:
-- **Core (49):** scenario data checked against the PDF's standings, the classic map shape, every rule (reinforcements, continent bonus, dice, ties to the defender, conquest and the minimum move, elimination and card transfer, the trade schedule, set rules, forced trades after an elimination, reshuffling an empty deck, fortify paths, the territory goal, the round limit, neutrals), whole computer games on every scenario, deterministic seeding, simulation statistics and exact round caps, editor operations and validation, save/load, and regressions from code review: invalid or malicious scenarios (duplicate ids, negative bonuses, zero size, path-like ids) are reported or refused instead of crashing, hanging or writing outside the scenarios folder.
+There are 73 tests:
+- **Core (58):** scenario data checked against the PDF's standings, the classic map shape, every rule (reinforcements, continent bonus, dice, ties to the defender, conquest and the minimum move, elimination and card transfer, the trade schedule, set rules, forced trades after an elimination, reshuffling an empty deck, fortify paths, the territory goal, the round limit, neutrals, moving through allied land), dispositions (computer players spare allies, keep partners as a last resort, prefer enemies, and still finish games; older files without dispositions still load), whole computer games on every scenario, deterministic seeding, simulation statistics and exact round caps, editor operations and validation, save/load, and regressions from code review: invalid or malicious scenarios (duplicate ids, negative bonuses, zero size, path-like ids) are reported or refused instead of crashing, hanging or writing outside the scenarios folder.
 - **UI layer (15):** the game controller driven by taps, the computer playing a game to the end, a stopped computer turn never saving or restarting, card trading, image and JSON export, rendering invalid boards, and the library's duplicate, import and delete with built-in protection. Tests use temporary folders and never touch your saved game.
 
 ## Layout
@@ -55,7 +55,7 @@ AIRaceBoard.xcodeproj      one multiplatform app target (macOS + iOS)
 App/                       @main entry and asset catalog (icon, accent)
 AIRaceKit/                 Swift package: all code lives here
   Sources/AIRaceCore/      no UI: model, rules engine, computer player, simulator, storage
-    Resources/*.json       the three built-in scenarios
+    Resources/*.json       the four built-in scenarios
   Sources/AIRaceUI/        SwiftUI, shared by every platform
   Tests/
 docs/game-design.md        rules and scenario decisions

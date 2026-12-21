@@ -2,7 +2,7 @@ import Foundation
 
 /// Loads built-in scenarios from the bundle and reads/writes the user's own as JSON files.
 public struct ScenarioStore: Sendable {
-    public static let builtInNames = ["strength", "cash", "amazon"]
+    public static let builtInNames = ["strength", "cash", "amazon", "anthropic-ipo-credit-crunch"]
     public let directory: URL
 
     public init(directory: URL? = nil) {

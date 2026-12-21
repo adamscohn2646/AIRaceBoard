@@ -8,6 +8,8 @@ public struct Board: Sendable {
     public let members: [[Int]]
     public let factionIndex: [String: Int]
     public let territoryIndex: [String: Int]
+    /// `dispositions[f][g]`: how faction f regards faction g, by index.
+    public let dispositions: [[Disposition]]
 
     public init(_ s: Scenario) {
         scenario = s
@@ -25,6 +27,12 @@ public struct Board: Sendable {
         var m = Array(repeating: [Int](), count: s.continents.count)
         for (t, c) in continentOf.enumerated() where c < m.count { m[c].append(t) }
         members = m
+        var d = Array(repeating: Array(repeating: Disposition.competitors, count: s.factions.count), count: s.factions.count)
+        for r in s.relations {
+            guard let a = factionIndex[r.a], let b = factionIndex[r.b], a != b else { continue }
+            d[a][b] = r.disposition; d[b][a] = r.disposition
+        }
+        dispositions = d
     }
 
     public var count: Int { scenario.territories.count }

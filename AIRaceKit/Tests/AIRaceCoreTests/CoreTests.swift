@@ -40,8 +40,8 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
 // MARK: Scenario data matches the PDF
 
 @Suite struct ScenarioData {
-    @Test func threeBuiltInsLoadAndValidate() {
-        #expect(builtIns.map(\.id) == ["strength", "cash", "amazon"])
+    @Test func builtInsLoadAndValidate() {
+        #expect(builtIns.map(\.id) == ["strength", "cash", "amazon", "anthropic-ipo-credit-crunch"])
         for s in builtIns { #expect(s.validate().isEmpty, "\(s.id): \(s.validate())") }
     }
 
@@ -566,5 +566,157 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
         s.id = "ok_id-1"
         try store.save(s)
         #expect(store.load().map(\.id) == ["ok_id-1"])
+    }
+}
+
+// MARK: Anthropic IPO scenario and dispositions
+
+/// A red hub bordering one territory per other player, each with the given disposition toward red and armies.
+func star(_ others: [(String, Disposition, Int)]) -> Scenario {
+    let hub = Territory(id: "hub", name: "Hub", continent: "m", x: 0, y: 0, owner: "red", armies: 20)
+    return Scenario(id: "star", name: "Star", date: "", summary: "",
+                    factions: [Faction(id: "red", name: "Red", shortName: "Red", color: "#ff0000")]
+                        + others.map { Faction(id: $0.0, name: $0.0, shortName: $0.0, color: "#888888") },
+                    continents: [Continent(id: "m", name: "M", subtitle: "", bonus: 2, labelX: 0, labelY: 0)],
+                    territories: [hub] + others.map { Territory(id: "t-\($0.0)", name: $0.0, continent: "m", x: 1, y: 1, owner: $0.0, armies: $0.2) },
+                    links: others.map { Link("hub", "t-\($0.0)") },
+                    relations: others.map { Relation("red", $0.0, $0.1) })
+}
+
+/// The territory red's computer player would attack first, or nil.
+func firstTarget(_ s: Scenario) -> String? {
+    var g = GameState(scenario: s, setup: [], seed: 3, logging: false)
+    g.phase = .attack
+    return ComputerPlayer.bestAttack(g).map { s.territories[$0.1].id }
+}
+
+@Suite struct Dispositions {
+    let ipo = builtIn("anthropic-ipo-credit-crunch")
+
+    @Test func ipoBoardMatchesStandingsImage() {
+        let st = Dictionary(uniqueKeysWithValues: ipo.standings.map { ($0.faction.id, ($0.territories, $0.armies)) })
+        let want: [String: (Int, Int)] = ["anthropic": (6, 28), "china": (6, 17), "openai": (6, 15), "google": (5, 30), "spacex": (5, 10),
+                                          "nvidia": (4, 6), "microsoft": (2, 10), "meta": (2, 9), "tesla": (2, 5), "amazon": (1, 14),
+                                          "waymo": (1, 4), "tsmc": (1, 5), "broadcom": (1, 3)]
+        #expect(st.count == want.count)
+        for (id, w) in want { #expect(st[id]! == w, "\(id)") }
+        #expect(ipo.faction("hyperscalers") == nil && ipo.faction("musk") == nil)
+        #expect(ipo.territory("quebec")!.owner == "microsoft" && ipo.territory("western-europe")!.owner == "microsoft")
+        #expect(ipo.territory("north-africa")!.owner == "amazon" && ipo.territory("kamchatka")!.owner == "google")
+        #expect(ipo.territory("kamchatka")!.detail == "Gemini 4, Antigravity")
+        #expect(ipo.territory("siam")!.brand == "xAI" && ipo.territory("siam")!.owner == "spacex")
+        #expect(ipo.territory("peru")!.owner == "tesla" && ipo.territory("peru")!.brand == nil)
+        #expect(ipo.factions.filter(\.isNeutral).map(\.id) == ["tsmc", "broadcom"])
+        #expect(Set(ipo.factions.filter { !$0.isNeutral }.map(\.color)).count == 11)
+    }
+
+    @Test func ipoDispositionsAsSet() {
+        let d = ipo.disposition
+        #expect(d("tesla", "spacex") == .allies && d("spacex", "tesla") == .allies)
+        #expect(d("microsoft", "openai") == .allies && d("google", "waymo") == .allies)
+        #expect(d("openai", "spacex") == .enemies && d("anthropic", "nvidia") == .enemies)
+        #expect(d("google", "spacex") == .partners && d("spacex", "anthropic") == .partners)
+        #expect(d("amazon", "spacex") == .competitors && d("anthropic", "openai") == .competitors)
+        #expect(d("broadcom", "nvidia") == .competitors && d("tsmc", "nvidia") == .partners)
+        // Proposed from research and confirmed.
+        for (x, y) in [("anthropic", "amazon"), ("anthropic", "google"), ("anthropic", "microsoft"), ("openai", "amazon"),
+                       ("openai", "nvidia"), ("microsoft", "nvidia"), ("meta", "nvidia"), ("spacex", "nvidia")] {
+            #expect(d(x, y) == .partners, "\(x)–\(y)")
+        }
+        #expect(d("china", "anthropic") == .enemies)
+        for (x, y) in [("tesla", "openai"), ("google", "nvidia"), ("amazon", "nvidia"), ("microsoft", "amazon")] {
+            #expect(d(x, y) == .competitors, "\(x)–\(y)")
+        }
+        #expect(ipo.relations.count == 37)
+        for f in ipo.factions where !f.isNeutral {
+            #expect(d("tsmc", f.id) == .partners)
+            #expect(d("broadcom", f.id) == (f.id == "nvidia" ? .competitors : .partners))
+        }
+        let b = Board(ipo), i = b.factionIndex
+        #expect(b.dispositions[i["tesla"]!][i["spacex"]!] == .allies && b.dispositions[i["spacex"]!][i["tesla"]!] == .allies)
+    }
+
+    @Test func olderFilesWithoutDispositionsStillLoad() throws {
+        var json = try JSONSerialization.jsonObject(with: ScenarioStore.encode(ipo)) as! [String: Any]
+        json["relations"] = nil
+        let old = try ScenarioStore.decode(JSONSerialization.data(withJSONObject: json))
+        #expect(old.relations.isEmpty && old.disposition("tesla", "spacex") == .competitors)
+        #expect(try ScenarioStore.decode(ScenarioStore.encode(ipo)) == ipo)
+        // A saved game made before dispositions existed carries its scenario the same way.
+        var g = try JSONSerialization.jsonObject(with: JSONEncoder().encode(GameState(scenario: ipo, setup: [], seed: 1))) as! [String: Any]
+        var board = g["board"] as! [String: Any]; board["relations"] = nil; g["board"] = board
+        let loaded = try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: g))
+        #expect(loaded.board.dispositions.allSatisfy { $0.allSatisfy { $0 == .competitors } })
+    }
+
+    @Test func editingDispositions() {
+        var s = tiny()
+        s.setDisposition("red", "blue", .allies)
+        #expect(s.relations == [Relation("red", "blue", .allies)])
+        s.setDisposition("blue", "red", .enemies)
+        #expect(s.relations == [Relation("blue", "red", .enemies)])
+        s.setDisposition("red", "red", .allies)
+        #expect(s.relations.count == 1)
+        s.setDisposition("red", "blue", .competitors)
+        #expect(s.relations.isEmpty)
+        s.setDisposition("red", "grey", .partners)
+        s.removeFaction("grey", heir: "blue")
+        #expect(s.relations.isEmpty && s.validate().isEmpty)
+        s.relations = [Relation("red", "ghost", .allies), Relation("red", "red", .enemies), Relation("red", "blue", .allies), Relation("blue", "red", .enemies)]
+        let issues = s.validate()
+        #expect(issues.contains("A disposition names a missing player."))
+        #expect(issues.contains("A player can't have a disposition toward itself."))
+        #expect(issues.contains("Two dispositions for blue–red."))
+    }
+
+    @Test func armiesMoveThroughAlliedLand() throws {
+        var s = tiny()
+        s.territories[2].owner = "red"  // A(red) – B(blue) – C(red)
+        var g = game(s)
+        #expect(!g.connected(0, 2))
+        s.setDisposition("red", "blue", .allies)
+        g = game(s)
+        #expect(g.connected(0, 2) && !g.connected(0, 1))
+        g.phase = .fortify
+        try g.fortify(from: 0, to: 2, count: 4)
+        #expect(g.armies[2] == 7 && g.owner[1] == g.board.factionIndex["blue"])
+    }
+
+    @Test func computerNeverAttacksAlliesWhileOthersRemain() {
+        #expect(firstTarget(star([("blue", .allies, 1), ("green", .competitors, 6)])) == "t-green")
+        // Nothing but allies left: the alliance breaks down rather than stalling the game.
+        #expect(firstTarget(star([("blue", .allies, 1), ("green", .allies, 1)])) != nil)
+    }
+
+    @Test func computerAttacksPartnersOnlyAsALastResort() {
+        #expect(firstTarget(star([("blue", .partners, 1), ("green", .competitors, 6)])) == "t-green")
+        #expect(firstTarget(star([("blue", .partners, 1), ("green", .allies, 1)])) == "t-blue")
+    }
+
+    @Test func computerPrefersEnemiesAtSimilarOdds() {
+        #expect(firstTarget(star([("blue", .competitors, 4), ("green", .competitors, 3)])) == "t-green")
+        #expect(firstTarget(star([("blue", .enemies, 4), ("green", .competitors, 3)])) == "t-blue")
+        // Far worse odds still win out over a grudge.
+        #expect(firstTarget(star([("blue", .enemies, 12), ("green", .competitors, 2)])) == "t-green")
+    }
+
+    @Test func alliedComputersPlayTheIPOBoardToAnEnd() {
+        let i = Board(ipo).factionIndex
+        for seed in 1...8 as ClosedRange<UInt64> {
+            var g = GameState(scenario: ipo, setup: [], seed: seed, logging: false)
+            var allyAttacks = 0
+            while !g.isOver && g.round <= 300 {
+                let before = g.owner
+                ComputerPlayer.playTurn(&g)
+                // Tesla never takes SpaceX land (or the reverse) while anyone else is still on the board.
+                for t in before.indices where before[t] != g.owner[t] {
+                    let pair = Set([before[t], g.owner[t]])
+                    let others = g.owner.contains { $0 != i["tesla"]! && $0 != i["spacex"]! }
+                    if pair == [i["tesla"]!, i["spacex"]!] && others { allyAttacks += 1 }
+                }
+            }
+            #expect(allyAttacks == 0)
+            #expect(g.isOver, "seed \(seed) ran past round 300")
+        }
     }
 }

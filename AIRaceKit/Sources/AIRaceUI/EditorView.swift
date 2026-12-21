@@ -251,6 +251,14 @@ struct EditorView: View {
                 TextField("Short name", text: $f.shortName)
                 Toggle("Neutral (only defends)", isOn: $f.isNeutral)
                 LabeledContent("Holds", value: "\(draft.territories.filter { $0.owner == f.id }.count) territories")
+                DisclosureGroup("Dispositions (\(draft.relations.filter { $0.touches(f.id) }.count) set)") {
+                    ForEach(draft.factions.filter { $0.id != f.id }) { other in
+                        Picker(other.name, selection: Binding(get: { draft.disposition(f.id, other.id) },
+                                                              set: { d in edit { draft.setDisposition(f.id, other.id, d) } })) {
+                            ForEach(Disposition.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                    }
+                }
                 if draft.factions.count > 1 {
                     Menu("Delete, giving its territories to…") {
                         ForEach(draft.factions.filter { $0.id != f.id }) { heir in

@@ -205,7 +205,7 @@ struct TurnPanel: View {
                     Button("Cancel") { game.target = nil }
                 }
             } else {
-                Text("One move: tap a territory, then a highlighted one connected through your own.").font(.callout)
+                Text("One move: tap a territory, then a highlighted one connected through your own or your allies’ territory.").font(.callout)
             }
             Button("End turn") { game.endTurn() }
         case .over:

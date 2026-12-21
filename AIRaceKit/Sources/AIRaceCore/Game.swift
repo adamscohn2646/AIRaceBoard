@@ -78,7 +78,7 @@ public enum GameError: Error, Equatable, LocalizedError {
         case .badDice: "Roll 1 to 3 dice, and leave one army behind."
         case .mustTrade: "You hold five or more cards: trade a set first."
         case .invalidSet: "A set is three of a kind, one of each, or any two with a Breakthrough."
-        case .notConnected: "Armies can only move through territory you hold."
+        case .notConnected: "Armies can only move through territory you or your allies hold."
         case .badCount: "That number of armies isn't allowed."
         }
     }
@@ -177,13 +177,14 @@ public struct GameState: Codable, Sendable {
         return out
     }
 
+    /// Whether armies can move from `a` to `b`: both held by one player, through land it or its allies hold.
     public func connected(_ a: Int, _ b: Int) -> Bool {
-        let f = owner[a]
+        let f = owner[a], d = board.dispositions[f]
         guard owner[b] == f else { return false }
         var seen: Set<Int> = [a], stack = [a]
         while let t = stack.popLast() {
             if t == b { return true }
-            for n in board.adjacency[t] where owner[n] == f && seen.insert(n).inserted { stack.append(n) }
+            for n in board.adjacency[t] where (owner[n] == f || d[owner[n]] == .allies) && seen.insert(n).inserted { stack.append(n) }
         }
         return false
     }

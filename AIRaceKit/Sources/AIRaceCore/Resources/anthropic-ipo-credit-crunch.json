@@ -1,0 +1,1116 @@
+{
+  "continents": [
+    {
+      "bonus": 5,
+      "id": "north-america",
+      "labelX": 35,
+      "labelY": 27,
+      "name": "North America",
+      "subtitle": "Chips"
+    },
+    {
+      "bonus": 5,
+      "id": "europe",
+      "labelX": 530,
+      "labelY": 37,
+      "name": "Europe",
+      "subtitle": "Enterprise and API models"
+    },
+    {
+      "bonus": 7,
+      "id": "asia",
+      "labelX": 894,
+      "labelY": 27,
+      "name": "Asia",
+      "subtitle": "Consumer models"
+    },
+    {
+      "bonus": 2,
+      "id": "south-america",
+      "labelX": 80,
+      "labelY": 591,
+      "name": "South America",
+      "subtitle": "Real-world AI"
+    },
+    {
+      "bonus": 3,
+      "id": "africa",
+      "labelX": 515,
+      "labelY": 659,
+      "name": "Africa",
+      "subtitle": "Open weights"
+    },
+    {
+      "bonus": 2,
+      "id": "australia",
+      "labelX": 1074,
+      "labelY": 774,
+      "name": "Australia",
+      "subtitle": "Space: launch and orbital compute"
+    }
+  ],
+  "date": "20 December 2026",
+  "factions": [
+    {
+      "color": "#CC6B3D",
+      "id": "anthropic",
+      "isNeutral": false,
+      "name": "Anthropic",
+      "shortName": "Anthropic"
+    },
+    {
+      "color": "#3F8F87",
+      "id": "openai",
+      "isNeutral": false,
+      "name": "OpenAI",
+      "shortName": "OpenAI"
+    },
+    {
+      "color": "#3F6FDB",
+      "id": "google",
+      "isNeutral": false,
+      "name": "Google",
+      "shortName": "Google"
+    },
+    {
+      "color": "#7E57C9",
+      "id": "spacex",
+      "isNeutral": false,
+      "name": "SpaceX (incl. xAI)",
+      "shortName": "SpaceX"
+    },
+    {
+      "color": "#C74CA0",
+      "id": "tesla",
+      "isNeutral": false,
+      "name": "Tesla",
+      "shortName": "Tesla"
+    },
+    {
+      "color": "#C93A48",
+      "id": "china",
+      "isNeutral": false,
+      "name": "China",
+      "shortName": "China"
+    },
+    {
+      "color": "#6C9B33",
+      "id": "nvidia",
+      "isNeutral": false,
+      "name": "Nvidia",
+      "shortName": "Nvidia"
+    },
+    {
+      "color": "#2FA3C7",
+      "id": "meta",
+      "isNeutral": false,
+      "name": "Meta",
+      "shortName": "Meta"
+    },
+    {
+      "color": "#7A5A3C",
+      "id": "microsoft",
+      "isNeutral": false,
+      "name": "Microsoft",
+      "shortName": "Microsoft"
+    },
+    {
+      "color": "#D9AE2F",
+      "id": "amazon",
+      "isNeutral": false,
+      "name": "Amazon",
+      "shortName": "Amazon"
+    },
+    {
+      "color": "#6E757D",
+      "id": "waymo",
+      "isNeutral": false,
+      "name": "Waymo (Google-owned)",
+      "shortName": "Waymo"
+    },
+    {
+      "color": "#9DA3AA",
+      "id": "tsmc",
+      "isNeutral": true,
+      "name": "TSMC",
+      "shortName": "TSMC"
+    },
+    {
+      "color": "#9DA3AA",
+      "id": "broadcom",
+      "isNeutral": true,
+      "name": "Broadcom",
+      "shortName": "Broadcom"
+    }
+  ],
+  "height": 820,
+  "id": "anthropic-ipo-credit-crunch",
+  "links": [
+    {
+      "a": "alaska",
+      "b": "northwest-territory"
+    },
+    {
+      "a": "alaska",
+      "b": "alberta"
+    },
+    {
+      "a": "alaska",
+      "b": "kamchatka"
+    },
+    {
+      "a": "northwest-territory",
+      "b": "alberta"
+    },
+    {
+      "a": "northwest-territory",
+      "b": "ontario"
+    },
+    {
+      "a": "northwest-territory",
+      "b": "greenland"
+    },
+    {
+      "a": "greenland",
+      "b": "ontario"
+    },
+    {
+      "a": "greenland",
+      "b": "quebec"
+    },
+    {
+      "a": "greenland",
+      "b": "iceland"
+    },
+    {
+      "a": "alberta",
+      "b": "ontario"
+    },
+    {
+      "a": "alberta",
+      "b": "western-us"
+    },
+    {
+      "a": "ontario",
+      "b": "quebec"
+    },
+    {
+      "a": "ontario",
+      "b": "western-us"
+    },
+    {
+      "a": "ontario",
+      "b": "eastern-us"
+    },
+    {
+      "a": "quebec",
+      "b": "eastern-us"
+    },
+    {
+      "a": "western-us",
+      "b": "eastern-us"
+    },
+    {
+      "a": "western-us",
+      "b": "central-america"
+    },
+    {
+      "a": "eastern-us",
+      "b": "central-america"
+    },
+    {
+      "a": "central-america",
+      "b": "venezuela"
+    },
+    {
+      "a": "venezuela",
+      "b": "peru"
+    },
+    {
+      "a": "venezuela",
+      "b": "brazil"
+    },
+    {
+      "a": "peru",
+      "b": "brazil"
+    },
+    {
+      "a": "peru",
+      "b": "argentina"
+    },
+    {
+      "a": "brazil",
+      "b": "argentina"
+    },
+    {
+      "a": "brazil",
+      "b": "north-africa"
+    },
+    {
+      "a": "iceland",
+      "b": "great-britain"
+    },
+    {
+      "a": "iceland",
+      "b": "scandinavia"
+    },
+    {
+      "a": "great-britain",
+      "b": "scandinavia"
+    },
+    {
+      "a": "great-britain",
+      "b": "northern-europe"
+    },
+    {
+      "a": "great-britain",
+      "b": "western-europe"
+    },
+    {
+      "a": "scandinavia",
+      "b": "northern-europe"
+    },
+    {
+      "a": "scandinavia",
+      "b": "ukraine"
+    },
+    {
+      "a": "northern-europe",
+      "b": "western-europe"
+    },
+    {
+      "a": "northern-europe",
+      "b": "southern-europe"
+    },
+    {
+      "a": "northern-europe",
+      "b": "ukraine"
+    },
+    {
+      "a": "western-europe",
+      "b": "southern-europe"
+    },
+    {
+      "a": "western-europe",
+      "b": "north-africa"
+    },
+    {
+      "a": "southern-europe",
+      "b": "ukraine"
+    },
+    {
+      "a": "southern-europe",
+      "b": "north-africa"
+    },
+    {
+      "a": "southern-europe",
+      "b": "egypt"
+    },
+    {
+      "a": "southern-europe",
+      "b": "middle-east"
+    },
+    {
+      "a": "ukraine",
+      "b": "ural"
+    },
+    {
+      "a": "ukraine",
+      "b": "afghanistan"
+    },
+    {
+      "a": "ukraine",
+      "b": "middle-east"
+    },
+    {
+      "a": "north-africa",
+      "b": "egypt"
+    },
+    {
+      "a": "north-africa",
+      "b": "east-africa"
+    },
+    {
+      "a": "north-africa",
+      "b": "congo"
+    },
+    {
+      "a": "egypt",
+      "b": "east-africa"
+    },
+    {
+      "a": "egypt",
+      "b": "middle-east"
+    },
+    {
+      "a": "east-africa",
+      "b": "congo"
+    },
+    {
+      "a": "east-africa",
+      "b": "south-africa"
+    },
+    {
+      "a": "east-africa",
+      "b": "madagascar"
+    },
+    {
+      "a": "east-africa",
+      "b": "middle-east"
+    },
+    {
+      "a": "congo",
+      "b": "south-africa"
+    },
+    {
+      "a": "south-africa",
+      "b": "madagascar"
+    },
+    {
+      "a": "ural",
+      "b": "siberia"
+    },
+    {
+      "a": "ural",
+      "b": "china"
+    },
+    {
+      "a": "ural",
+      "b": "afghanistan"
+    },
+    {
+      "a": "siberia",
+      "b": "yakutsk"
+    },
+    {
+      "a": "siberia",
+      "b": "irkutsk"
+    },
+    {
+      "a": "siberia",
+      "b": "mongolia"
+    },
+    {
+      "a": "siberia",
+      "b": "china"
+    },
+    {
+      "a": "yakutsk",
+      "b": "irkutsk"
+    },
+    {
+      "a": "yakutsk",
+      "b": "kamchatka"
+    },
+    {
+      "a": "irkutsk",
+      "b": "kamchatka"
+    },
+    {
+      "a": "irkutsk",
+      "b": "mongolia"
+    },
+    {
+      "a": "kamchatka",
+      "b": "mongolia"
+    },
+    {
+      "a": "kamchatka",
+      "b": "japan"
+    },
+    {
+      "a": "mongolia",
+      "b": "japan"
+    },
+    {
+      "a": "mongolia",
+      "b": "china"
+    },
+    {
+      "a": "afghanistan",
+      "b": "china"
+    },
+    {
+      "a": "afghanistan",
+      "b": "india"
+    },
+    {
+      "a": "afghanistan",
+      "b": "middle-east"
+    },
+    {
+      "a": "china",
+      "b": "india"
+    },
+    {
+      "a": "china",
+      "b": "siam"
+    },
+    {
+      "a": "middle-east",
+      "b": "india"
+    },
+    {
+      "a": "india",
+      "b": "siam"
+    },
+    {
+      "a": "siam",
+      "b": "indonesia"
+    },
+    {
+      "a": "indonesia",
+      "b": "new-guinea"
+    },
+    {
+      "a": "indonesia",
+      "b": "western-australia"
+    },
+    {
+      "a": "new-guinea",
+      "b": "western-australia"
+    },
+    {
+      "a": "new-guinea",
+      "b": "eastern-australia"
+    },
+    {
+      "a": "western-australia",
+      "b": "eastern-australia"
+    }
+  ],
+  "name": "Anthropic IPO and credit crunch",
+  "relations": [
+    {
+      "a": "tesla",
+      "b": "spacex",
+      "disposition": "allies"
+    },
+    {
+      "a": "microsoft",
+      "b": "openai",
+      "disposition": "allies"
+    },
+    {
+      "a": "waymo",
+      "b": "google",
+      "disposition": "allies"
+    },
+    {
+      "a": "spacex",
+      "b": "openai",
+      "disposition": "enemies"
+    },
+    {
+      "a": "nvidia",
+      "b": "anthropic",
+      "disposition": "enemies"
+    },
+    {
+      "a": "google",
+      "b": "spacex",
+      "disposition": "partners"
+    },
+    {
+      "a": "anthropic",
+      "b": "spacex",
+      "disposition": "partners"
+    },
+    {
+      "a": "anthropic",
+      "b": "amazon",
+      "disposition": "partners"
+    },
+    {
+      "a": "anthropic",
+      "b": "google",
+      "disposition": "partners"
+    },
+    {
+      "a": "anthropic",
+      "b": "microsoft",
+      "disposition": "partners"
+    },
+    {
+      "a": "openai",
+      "b": "amazon",
+      "disposition": "partners"
+    },
+    {
+      "a": "openai",
+      "b": "nvidia",
+      "disposition": "partners"
+    },
+    {
+      "a": "microsoft",
+      "b": "nvidia",
+      "disposition": "partners"
+    },
+    {
+      "a": "meta",
+      "b": "nvidia",
+      "disposition": "partners"
+    },
+    {
+      "a": "spacex",
+      "b": "nvidia",
+      "disposition": "partners"
+    },
+    {
+      "a": "china",
+      "b": "anthropic",
+      "disposition": "enemies"
+    },
+    {
+      "a": "broadcom",
+      "b": "anthropic",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "openai",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "google",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "spacex",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "tesla",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "china",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "meta",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "microsoft",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "amazon",
+      "disposition": "partners"
+    },
+    {
+      "a": "broadcom",
+      "b": "waymo",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "anthropic",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "openai",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "google",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "spacex",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "tesla",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "china",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "nvidia",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "meta",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "microsoft",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "amazon",
+      "disposition": "partners"
+    },
+    {
+      "a": "tsmc",
+      "b": "waymo",
+      "disposition": "partners"
+    }
+  ],
+  "summary": "Anthropic's IPO and private placement closed just before the credit market shut. Armies are the latest cash on hand, Google at 30: stock and bond proceeds count, debt doesn't. Anthropic nearly doubles to 28; OpenAI uses the $130B reported after its round fell short. Tesla and SpaceX (with xAI) play apart. Microsoft holds Quebec and takes Western Europe from Anthropic, Amazon's Ergo takes North Africa from China, and Google's Gemini 4 and Antigravity take Kamchatka from OpenAI. Players now have dispositions.",
+  "territories": [
+    {
+      "armies": 3,
+      "card": "talent",
+      "continent": "north-america",
+      "detail": "Custom silicon design",
+      "id": "alaska",
+      "name": "Alaska",
+      "owner": "broadcom",
+      "x": 80,
+      "y": 123
+    },
+    {
+      "armies": 5,
+      "card": "compute",
+      "continent": "north-america",
+      "detail": "Fabrication",
+      "id": "northwest-territory",
+      "name": "Northwest Territory",
+      "owner": "tsmc",
+      "x": 221,
+      "y": 89
+    },
+    {
+      "armies": 7,
+      "card": "capital",
+      "continent": "north-america",
+      "detail": "TPU",
+      "id": "greenland",
+      "name": "Greenland",
+      "owner": "google",
+      "x": 452,
+      "y": 78
+    },
+    {
+      "armies": 1,
+      "card": "talent",
+      "continent": "north-america",
+      "id": "alberta",
+      "name": "Alberta",
+      "owner": "nvidia",
+      "x": 187,
+      "y": 196
+    },
+    {
+      "armies": 2,
+      "card": "compute",
+      "continent": "north-america",
+      "id": "ontario",
+      "name": "Ontario",
+      "owner": "nvidia",
+      "x": 300,
+      "y": 207
+    },
+    {
+      "armies": 6,
+      "card": "capital",
+      "continent": "north-america",
+      "detail": "Own chips (Maia)",
+      "id": "quebec",
+      "name": "Quebec",
+      "owner": "microsoft",
+      "x": 402,
+      "y": 207
+    },
+    {
+      "armies": 2,
+      "card": "talent",
+      "continent": "north-america",
+      "id": "western-us",
+      "name": "Western US",
+      "owner": "nvidia",
+      "x": 199,
+      "y": 298
+    },
+    {
+      "armies": 1,
+      "card": "compute",
+      "continent": "north-america",
+      "id": "eastern-us",
+      "name": "Eastern US",
+      "owner": "nvidia",
+      "x": 323,
+      "y": 309
+    },
+    {
+      "armies": 5,
+      "card": "capital",
+      "continent": "north-america",
+      "detail": "Huawei",
+      "id": "central-america",
+      "name": "Central America",
+      "owner": "china",
+      "x": 227,
+      "y": 399
+    },
+    {
+      "armies": 7,
+      "card": "talent",
+      "continent": "europe",
+      "id": "iceland",
+      "name": "Iceland",
+      "owner": "google",
+      "x": 566,
+      "y": 134
+    },
+    {
+      "armies": 2,
+      "card": "compute",
+      "continent": "europe",
+      "id": "scandinavia",
+      "name": "Scandinavia",
+      "owner": "openai",
+      "x": 690,
+      "y": 106
+    },
+    {
+      "armies": 3,
+      "card": "capital",
+      "continent": "europe",
+      "id": "ukraine",
+      "name": "Ukraine",
+      "owner": "openai",
+      "x": 809,
+      "y": 191
+    },
+    {
+      "armies": 7,
+      "card": "talent",
+      "continent": "europe",
+      "id": "great-britain",
+      "name": "Great Britain",
+      "owner": "anthropic",
+      "x": 577,
+      "y": 230
+    },
+    {
+      "armies": 6,
+      "card": "compute",
+      "continent": "europe",
+      "id": "northern-europe",
+      "name": "Northern Europe",
+      "owner": "anthropic",
+      "x": 690,
+      "y": 241
+    },
+    {
+      "armies": 4,
+      "card": "capital",
+      "continent": "europe",
+      "id": "western-europe",
+      "name": "Western Europe",
+      "owner": "microsoft",
+      "x": 588,
+      "y": 343
+    },
+    {
+      "armies": 5,
+      "card": "talent",
+      "continent": "europe",
+      "id": "southern-europe",
+      "name": "Southern Europe",
+      "owner": "anthropic",
+      "x": 707,
+      "y": 343
+    },
+    {
+      "armies": 2,
+      "card": "compute",
+      "continent": "asia",
+      "id": "ural",
+      "name": "Ural",
+      "owner": "openai",
+      "x": 927,
+      "y": 157
+    },
+    {
+      "armies": 2,
+      "card": "capital",
+      "continent": "asia",
+      "id": "siberia",
+      "name": "Siberia",
+      "owner": "openai",
+      "x": 1018,
+      "y": 100
+    },
+    {
+      "armies": 8,
+      "card": "talent",
+      "continent": "asia",
+      "id": "yakutsk",
+      "name": "Yakutsk",
+      "owner": "meta",
+      "x": 1131,
+      "y": 78
+    },
+    {
+      "armies": 5,
+      "card": "compute",
+      "continent": "asia",
+      "detail": "Gemini 4, Antigravity",
+      "id": "kamchatka",
+      "name": "Kamchatka",
+      "owner": "google",
+      "x": 1255,
+      "y": 100
+    },
+    {
+      "armies": 2,
+      "card": "capital",
+      "continent": "asia",
+      "id": "irkutsk",
+      "name": "Irkutsk",
+      "owner": "anthropic",
+      "x": 1114,
+      "y": 179
+    },
+    {
+      "armies": 2,
+      "card": "talent",
+      "continent": "asia",
+      "id": "mongolia",
+      "name": "Mongolia",
+      "owner": "openai",
+      "x": 1142,
+      "y": 275
+    },
+    {
+      "armies": 9,
+      "card": "compute",
+      "continent": "asia",
+      "detail": "Gemini",
+      "id": "japan",
+      "name": "Japan",
+      "owner": "google",
+      "x": 1266,
+      "y": 253
+    },
+    {
+      "armies": 4,
+      "card": "capital",
+      "continent": "asia",
+      "id": "afghanistan",
+      "name": "Afghanistan",
+      "owner": "openai",
+      "x": 916,
+      "y": 281
+    },
+    {
+      "armies": 3,
+      "card": "talent",
+      "continent": "asia",
+      "id": "china",
+      "name": "China",
+      "owner": "china",
+      "x": 1063,
+      "y": 337
+    },
+    {
+      "armies": 4,
+      "card": "compute",
+      "continent": "asia",
+      "id": "middle-east",
+      "name": "Middle East",
+      "owner": "anthropic",
+      "x": 843,
+      "y": 382
+    },
+    {
+      "armies": 4,
+      "card": "capital",
+      "continent": "asia",
+      "id": "india",
+      "name": "India",
+      "owner": "anthropic",
+      "x": 973,
+      "y": 416
+    },
+    {
+      "armies": 3,
+      "brand": "xAI",
+      "card": "talent",
+      "continent": "asia",
+      "detail": "Grok",
+      "id": "siam",
+      "name": "Siam",
+      "owner": "spacex",
+      "x": 1097,
+      "y": 444
+    },
+    {
+      "armies": 4,
+      "card": "compute",
+      "continent": "south-america",
+      "detail": "Driverless rides",
+      "id": "venezuela",
+      "name": "Venezuela",
+      "owner": "waymo",
+      "x": 306,
+      "y": 501
+    },
+    {
+      "armies": 4,
+      "card": "capital",
+      "continent": "south-america",
+      "detail": "Humanoids",
+      "id": "brazil",
+      "name": "Brazil",
+      "owner": "china",
+      "x": 419,
+      "y": 568
+    },
+    {
+      "armies": 3,
+      "card": "talent",
+      "continent": "south-america",
+      "detail": "Supervised self-driving fleet",
+      "id": "peru",
+      "name": "Peru",
+      "owner": "tesla",
+      "x": 289,
+      "y": 613
+    },
+    {
+      "armies": 2,
+      "card": "compute",
+      "continent": "south-america",
+      "detail": "Robotaxi, Optimus",
+      "id": "argentina",
+      "name": "Argentina",
+      "owner": "tesla",
+      "x": 334,
+      "y": 726
+    },
+    {
+      "armies": 14,
+      "card": "capital",
+      "continent": "africa",
+      "detail": "Ergo via AWS Bedrock",
+      "id": "north-africa",
+      "name": "North Africa",
+      "owner": "amazon",
+      "x": 633,
+      "y": 472
+    },
+    {
+      "armies": 2,
+      "card": "talent",
+      "continent": "africa",
+      "detail": "DeepSeek",
+      "id": "egypt",
+      "name": "Egypt",
+      "owner": "china",
+      "x": 752,
+      "y": 444
+    },
+    {
+      "armies": 2,
+      "card": "compute",
+      "continent": "africa",
+      "detail": "Kimi, GLM",
+      "id": "east-africa",
+      "name": "East Africa",
+      "owner": "china",
+      "x": 814,
+      "y": 551
+    },
+    {
+      "armies": 1,
+      "card": "capital",
+      "continent": "africa",
+      "id": "congo",
+      "name": "Congo",
+      "owner": "china",
+      "x": 741,
+      "y": 602
+    },
+    {
+      "armies": 1,
+      "card": "talent",
+      "continent": "africa",
+      "detail": "Llama",
+      "id": "south-africa",
+      "name": "South Africa",
+      "owner": "meta",
+      "x": 752,
+      "y": 714
+    },
+    {
+      "armies": 2,
+      "card": "compute",
+      "continent": "africa",
+      "detail": "Gemma",
+      "id": "madagascar",
+      "name": "Madagascar",
+      "owner": "google",
+      "x": 876,
+      "y": 703
+    },
+    {
+      "armies": 4,
+      "card": "capital",
+      "continent": "australia",
+      "detail": "Launch",
+      "id": "indonesia",
+      "name": "Indonesia",
+      "owner": "spacex",
+      "x": 1119,
+      "y": 562
+    },
+    {
+      "armies": 1,
+      "card": "talent",
+      "continent": "australia",
+      "detail": "Orbital compute",
+      "id": "new-guinea",
+      "name": "New Guinea",
+      "owner": "spacex",
+      "x": 1244,
+      "y": 546
+    },
+    {
+      "armies": 1,
+      "card": "compute",
+      "continent": "australia",
+      "detail": "Orbital compute",
+      "id": "western-australia",
+      "name": "Western Australia",
+      "owner": "spacex",
+      "x": 1131,
+      "y": 686
+    },
+    {
+      "armies": 1,
+      "card": "capital",
+      "continent": "australia",
+      "detail": "Orbital compute",
+      "id": "eastern-australia",
+      "name": "Eastern Australia",
+      "owner": "spacex",
+      "x": 1272,
+      "y": 675
+    }
+  ],
+  "width": 1360
+}

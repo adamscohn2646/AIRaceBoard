@@ -75,6 +75,30 @@ public struct Link: Codable, Hashable, Sendable {
     public func same(as other: Link) -> Bool { (a == other.a && b == other.b) || (a == other.b && b == other.a) }
 }
 
+/// How two players regard each other. Computer players act on it; any pair not listed is Competitors.
+public enum Disposition: String, Codable, CaseIterable, Sendable {
+    /// Shared ownership or a binding tie: never attack each other, and move armies through each other's land.
+    case allies
+    /// Deals or investment while still competing: attack each other only when no one else can be attacked.
+    case partners
+    /// The default: normal targeting.
+    case competitors
+    /// Open conflict: preferred as targets when the odds are similar.
+    case enemies
+
+    public var title: String { rawValue.capitalized }
+}
+
+/// A disposition between two players. Symmetric: the order of `a` and `b` doesn't matter.
+public struct Relation: Codable, Hashable, Sendable {
+    public var a: String
+    public var b: String
+    public var disposition: Disposition
+    public init(_ a: String, _ b: String, _ d: Disposition) { self.a = a; self.b = b; disposition = d }
+    public func joins(_ x: String, _ y: String) -> Bool { (a == x && b == y) || (a == y && b == x) }
+    public func touches(_ id: String) -> Bool { a == id || b == id }
+}
+
 /// A whole board: map, holders, armies and rules knobs. Stored as JSON.
 public struct Scenario: Codable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -92,13 +116,37 @@ public struct Scenario: Codable, Hashable, Identifiable, Sendable {
     public var territoryGoal: Int?
     /// Rounds before the game ends and the leader wins. nil: play to elimination.
     public var turnLimit: Int?
+    /// Dispositions that aren't Competitors. Older files have none.
+    public var relations: [Relation]
 
     public init(id: String, name: String, date: String, summary: String, width: Double = 1360, height: Double = 820,
                 factions: [Faction], continents: [Continent], territories: [Territory], links: [Link],
-                territoryGoal: Int? = nil, turnLimit: Int? = nil) {
+                territoryGoal: Int? = nil, turnLimit: Int? = nil, relations: [Relation] = []) {
         self.id = id; self.name = name; self.date = date; self.summary = summary; self.width = width; self.height = height
         self.factions = factions; self.continents = continents; self.territories = territories; self.links = links
-        self.territoryGoal = territoryGoal; self.turnLimit = turnLimit
+        self.territoryGoal = territoryGoal; self.turnLimit = turnLimit; self.relations = relations
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        date = try c.decode(String.self, forKey: .date)
+        summary = try c.decode(String.self, forKey: .summary)
+        width = try c.decode(Double.self, forKey: .width)
+        height = try c.decode(Double.self, forKey: .height)
+        factions = try c.decode([Faction].self, forKey: .factions)
+        continents = try c.decode([Continent].self, forKey: .continents)
+        territories = try c.decode([Territory].self, forKey: .territories)
+        links = try c.decode([Link].self, forKey: .links)
+        territoryGoal = try c.decodeIfPresent(Int.self, forKey: .territoryGoal)
+        turnLimit = try c.decodeIfPresent(Int.self, forKey: .turnLimit)
+        relations = try c.decodeIfPresent([Relation].self, forKey: .relations) ?? []
+    }
+
+    /// How two players regard each other. Competitors unless the scenario says otherwise.
+    public func disposition(_ x: String, _ y: String) -> Disposition {
+        relations.first { $0.joins(x, y) }?.disposition ?? .competitors
     }
 
     public func faction(_ id: String) -> Faction? { factions.first { $0.id == id } }

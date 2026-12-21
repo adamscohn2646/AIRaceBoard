@@ -37,6 +37,11 @@ public extension Scenario {
         if !territories.isEmpty && connectedCount() != territories.count {
             issues.append("Some territories cannot be reached from the rest of the board.")
         }
+        for (i, r) in relations.enumerated() {
+            if !fids.contains(r.a) || !fids.contains(r.b) { issues.append("A disposition names a missing player.") }
+            if r.a == r.b { issues.append("A player can't have a disposition toward itself.") }
+            if relations[..<i].contains(where: { $0.joins(r.a, r.b) }) { issues.append("Two dispositions for \(r.a)–\(r.b).") }
+        }
         if let g = territoryGoal, g < 1 || g > territories.count { issues.append("The territory goal must be between 1 and \(territories.count).") }
         if let l = turnLimit, l < 1 { issues.append("The round limit must be at least 1.") }
         return issues
@@ -98,6 +103,14 @@ public extension Scenario {
         guard id != heir, factions.contains(where: { $0.id == heir }) else { return }
         for i in territories.indices where territories[i].owner == id { territories[i].owner = heir; territories[i].brand = nil }
         factions.removeAll { $0.id == id }
+        relations.removeAll { $0.touches(id) }
+    }
+
+    /// Sets how two players regard each other. Competitors, the default, is stored as no entry.
+    mutating func setDisposition(_ x: String, _ y: String, _ d: Disposition) {
+        guard x != y else { return }
+        relations.removeAll { $0.joins(x, y) }
+        if d != .competitors { relations.append(Relation(x, y, d)) }
     }
 
     @discardableResult

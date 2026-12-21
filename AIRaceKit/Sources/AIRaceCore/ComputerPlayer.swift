@@ -33,7 +33,7 @@ public enum ComputerPlayer {
                 return true
             case let .occupy(from, _, minimum):
                 let left = g.armies[from] - 1
-                let keep = threatened(g, from) ? left / 2 : 0
+                let keep = threatened(g, from, foes(g, g.faction)) ? left / 2 : 0
                 try g.occupy(max(minimum, left - keep))
                 return true
             case .fortify:
@@ -49,8 +49,24 @@ public enum ComputerPlayer {
 
     // MARK: Heuristics
 
-    static func enemyNeighbours(_ g: GameState, _ t: Int) -> [Int] { g.board.adjacency[t].filter { g.owner[$0] != g.owner[t] } }
-    static func threatened(_ g: GameState, _ t: Int) -> Bool { !enemyNeighbours(g, t).isEmpty }
+    /// The factions `f` will fight, by index. Allies are spared until nothing but allies is left to fight.
+    static func foes(_ g: GameState, _ f: Int) -> [Bool] {
+        let d = g.board.dispositions[f]
+        let onlyAllies = g.owner.allSatisfy { $0 == f || d[$0] == .allies }
+        return d.indices.map { $0 != f && (onlyAllies || d[$0] != .allies) }
+    }
+
+    /// Weight on a target's value: Enemies are preferred and Partners avoided when the odds are similar.
+    static func preference(_ d: Disposition) -> Double {
+        switch d {
+        case .enemies: 1.5
+        case .partners: 0.5
+        case .allies, .competitors: 1
+        }
+    }
+
+    static func enemyNeighbours(_ g: GameState, _ t: Int, _ foes: [Bool]) -> [Int] { g.board.adjacency[t].filter { foes[g.owner[$0]] } }
+    static func threatened(_ g: GameState, _ t: Int, _ foes: [Bool]) -> Bool { !enemyNeighbours(g, t, foes).isEmpty }
 
     /// How much the player wants a territory: finishing a continent, breaking someone else's.
     static func value(_ g: GameState, _ t: Int, for f: Int) -> Double {
@@ -65,14 +81,14 @@ public enum ComputerPlayer {
     }
 
     static func bestPlacement(_ g: GameState) -> Int {
-        let f = g.faction
+        let f = g.faction, d = g.board.dispositions[f], hostile = foes(g, f)
         var rng = noise(g)
         var best = g.owner.firstIndex(of: f) ?? 0, score = -Double.infinity
         for t in g.owner.indices where g.owner[t] == f {
-            let foes = enemyNeighbours(g, t)
-            guard !foes.isEmpty else { continue }
-            let pressure = foes.reduce(0.0) { $0 + Double(g.armies[$1]) } - Double(g.armies[t])
-            let target = foes.map { value(g, $0, for: f) - Double(g.armies[$0]) * 0.3 }.max() ?? 0
+            let near = enemyNeighbours(g, t, hostile)
+            guard !near.isEmpty else { continue }
+            let pressure = near.reduce(0.0) { $0 + Double(g.armies[$1]) } - Double(g.armies[t])
+            let target = near.map { value(g, $0, for: f) * preference(d[g.owner[$0]]) - Double(g.armies[$0]) * 0.3 }.max() ?? 0
             let s = target * (0.5 + g.player.aggression) + pressure * (1.2 - g.player.aggression) * 0.3
                 + Double.random(in: 0..<0.5, using: &rng)
             if s > score { score = s; best = t }
@@ -80,33 +96,37 @@ public enum ComputerPlayer {
         return best
     }
 
+    /// The best attack on a Competitor or Enemy; only if there is none, the best attack on a Partner.
     static func bestAttack(_ g: GameState) -> (Int, Int)? {
-        let f = g.faction, aggr = g.player.aggression
-        var best: (Int, Int)?, score = 0.0
+        let f = g.faction, aggr = g.player.aggression, disp = g.board.dispositions[f], hostile = foes(g, f)
+        var best: (Int, Int)?, score = 0.0, partner: (Int, Int)?, partnerScore = 0.0
         for from in g.owner.indices where g.owner[from] == f && g.armies[from] >= 2 {
-            for to in g.board.adjacency[from] where g.owner[to] != f {
+            for to in g.board.adjacency[from] where hostile[g.owner[to]] {
                 let a = Double(g.armies[from] - 1), d = Double(g.armies[to])
                 // Odds-like ratio; a cautious player wants a bigger edge.
                 let edge = a / d
                 guard edge >= 1.6 - aggr, a >= 2 || d == 1 else { continue }
-                let s = edge * value(g, to, for: f)
-                if s > score { score = s; best = (from, to) }
+                let rel = disp[g.owner[to]]
+                let s = edge * value(g, to, for: f) * preference(rel)
+                if rel == .partners {
+                    if s > partnerScore { partnerScore = s; partner = (from, to) }
+                } else if s > score { score = s; best = (from, to) }
             }
         }
-        return best
+        return best ?? partner
     }
 
     static func bestFortify(_ g: GameState) -> (Int, Int, Int)? {
-        let f = g.faction
-        let interior = g.owner.indices.filter { g.owner[$0] == f && g.armies[$0] > 1 && !threatened(g, $0) }
+        let f = g.faction, hostile = foes(g, f)
+        let interior = g.owner.indices.filter { g.owner[$0] == f && g.armies[$0] > 1 && !threatened(g, $0, hostile) }
         guard let from = interior.max(by: { g.armies[$0] < g.armies[$1] }) else { return nil }
-        let borders = g.owner.indices.filter { g.owner[$0] == f && threatened(g, $0) && g.connected(from, $0) }
-        guard let to = borders.max(by: { pressure(g, $0) < pressure(g, $1) }) else { return nil }
+        let borders = g.owner.indices.filter { g.owner[$0] == f && threatened(g, $0, hostile) && g.connected(from, $0) }
+        guard let to = borders.max(by: { pressure(g, $0, hostile) < pressure(g, $1, hostile) }) else { return nil }
         return (from, to, g.armies[from] - 1)
     }
 
-    static func pressure(_ g: GameState, _ t: Int) -> Int {
-        enemyNeighbours(g, t).reduce(0) { $0 + g.armies[$1] } - g.armies[t]
+    static func pressure(_ g: GameState, _ t: Int, _ foes: [Bool]) -> Int {
+        enemyNeighbours(g, t, foes).reduce(0) { $0 + g.armies[$1] } - g.armies[t]
     }
 
     /// A throwaway RNG derived from the game's state so heuristics vary between runs but stay reproducible.
