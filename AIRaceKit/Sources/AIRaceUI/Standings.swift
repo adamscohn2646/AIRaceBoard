@@ -83,13 +83,18 @@ struct CardTitle: View {
 /// Board / Standings / Continents tabs: the tracker view of any scenario or game in progress.
 struct ScenarioOverview: View {
     let scenario: Scenario
-    enum Tab: String, CaseIterable { case board = "Board", standings = "Standings", continents = "Continents", dispositions = "Dispositions" }
+    enum Tab: String, CaseIterable { case board = "Board", standings = "Standings", continents = "Continents", dispositions = "Dispositions", strategies = "Strategies" }
     @State private var tab = Tab.board
+
+    private var tabs: some View { Picker("View", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) } } }
 
     var body: some View {
         VStack(spacing: 12) {
-            Picker("View", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) } }
-                .pickerStyle(.segmented).frame(maxWidth: 520)
+            // Five tabs don't fit a phone as segments: fall back to a menu rather than cut the labels.
+            ViewThatFits(in: .horizontal) {
+                tabs.pickerStyle(.segmented).fixedSize().frame(maxWidth: 640)
+                HStack { Eyebrow(text: "View"); tabs.pickerStyle(.menu); Spacer() }
+            }
             switch tab {
             case .board:
                 VStack(alignment: .leading, spacing: 10) {
@@ -107,6 +112,8 @@ struct ScenarioOverview: View {
                 }
             case .dispositions:
                 ScrollView { DispositionsPanel(scenario: scenario).frame(maxWidth: 960) }
+            case .strategies:
+                ScrollView { StrategiesCard(scenario: scenario).frame(maxWidth: 960) }
             }
         }
     }

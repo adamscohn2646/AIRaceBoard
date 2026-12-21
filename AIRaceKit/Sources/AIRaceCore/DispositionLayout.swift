@@ -14,6 +14,17 @@ public extension Scenario {
     /// The same board with every pair Competitors: classic play, for seeing what dispositions change.
     var withoutDispositions: Scenario { var s = self; s.relations = []; return s }
 
+    /// The same board with every player Mixed and Limited and no edge: dice as in classic play.
+    var withoutStrategies: Scenario {
+        var s = self
+        for i in s.factions.indices { s.factions[i].weights = .mixed; s.factions[i].regulation = .limited }
+        s.strategyEdge = 0
+        return s
+    }
+
+    /// Whether any player's strategy changes its dice.
+    var hasStrategies: Bool { strategyEdge > 0 && factions.contains { $0.attackPoints + $0.defensePoints > 0 } }
+
     /// Players joined by chains of Allies ties, in player order. Players with no ally are groups of one.
     func alliances() -> [[String]] {
         // Duplicate ids are a validation error; count each once so an invalid board still draws.

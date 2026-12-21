@@ -44,7 +44,10 @@ public enum Outcome: String, Codable, Sendable {
 
 public struct Battle: Codable, Equatable, Sendable {
     public let from: Int, to: Int
+    /// Dice after any strategy edge, highest first.
     public let attack: [Int], defend: [Int]
+    /// How much the strategy edge added to each side's top die.
+    public let attackEdge: Int, defendEdge: Int
     public let attackerLost: Int, defenderLost: Int
     public let conquered: Bool
 }
@@ -130,7 +133,7 @@ public struct GameState: Codable, Sendable {
             return Player(faction: i, controller: s.controller, aggression: s.aggression)
         }
         if shuffleOrder { players.shuffle(using: &rng) }
-        let kinds: [CardKind] = [.talent, .compute, .capital]
+        let kinds: [CardKind] = [.talent, .compute, .trainingData]
         deck = scenario.territories.enumerated().map { i, t in Card(territory: i, kind: t.card == .wild ? kinds[i % 3] : t.card) }
             + [Card(territory: nil, kind: .wild), Card(territory: nil, kind: .wild)]
         deck.shuffle(using: &rng)
@@ -247,15 +250,27 @@ public struct GameState: Codable, Sendable {
         guard board.adjacent(from, to) else { throw GameError.notAdjacent }
         guard armies[from] >= 2 else { throw GameError.notEnoughArmies }
         guard (1...3).contains(dice), dice < armies[from] else { throw GameError.badDice }
-        let a = (0..<dice).map { _ in rng.die() }.sorted(by: >)
-        let d = (0..<min(2, armies[to])).map { _ in rng.die() }.sorted(by: >)
+        var a = (0..<dice).map { _ in rng.die() }.sorted(by: >)
+        var d = (0..<min(2, armies[to])).map { _ in rng.die() }.sorted(by: >)
+        let ae = edge(board.attackPoints[faction]), de = edge(board.defensePoints[owner[to]])
+        a[0] = min(6, a[0] + ae)
+        d[0] = min(6, d[0] + de)
         var al = 0, dl = 0
         for (x, y) in zip(a, d) { if x > y { dl += 1 } else { al += 1 } }
         armies[from] -= al
         armies[to] -= dl
         let conquered = armies[to] == 0
         if conquered { conquer(from: from, to: to, dice: dice) }
-        return Battle(from: from, to: to, attack: a, defend: d, attackerLost: al, defenderLost: dl, conquered: conquered)
+        return Battle(from: from, to: to, attack: a, defend: d, attackEdge: ae, defendEdge: de,
+                      attackerLost: al, defenderLost: dl, conquered: conquered)
+    }
+
+    /// One chance per strategy point to add 1 to the top die. Draws nothing without points, so games with
+    /// strategies off roll exactly as before.
+    private mutating func edge(_ points: Int) -> Int {
+        let p = scenario.strategyEdge
+        guard points > 0, p > 0 else { return 0 }
+        return (0..<points).reduce(0) { n, _ in n + (Double.random(in: 0..<1, using: &rng) < p ? 1 : 0) }
     }
 
     /// Rolls the most dice repeatedly until the target falls or the attacker is down to one army.

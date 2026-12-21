@@ -43,11 +43,36 @@ Dispositions steer computer players only; a human player can attack anyone.
 
 To measure what dispositions do, switch them off: a new game has a "Use dispositions" option, and the simulator runs On, Off or Compare. Off is the same board with every pair Competitors, so there are no alliances and armies move only through their own land. Compare plays the same games with the same seeds both ways and shows each player's win share on and off, and the change.
 
+## Strategies
+
+Each player has two strategy settings:
+- **Weights:** Closed, Mixed or Open.
+- **Regulation:** Seeks capture, Limited or Fights capture.
+
+Closed weights and Seeks capture each give one defense point. Open weights and Fights capture each give one attack point. Mixed and Limited give nothing, and neutrals have no strategy. Each point is a chance, the scenario's strategy edge (15% by default), to add 1 to that side's top die on a roll, up to 6. A defense point counts only when that player is attacked, and an attack point only when it attacks.
+
+At a 15% edge, against 3 attacking dice and 2 defending dice, two attack points improve the attacker's loss ratio by about 7% and two defense points worsen it by about 11%. Defense is worth more because ties already go to the defender. With no points in play, or the edge at 0, the dice draw exactly as in classic play.
+
+Placements in the Anthropic IPO scenario:
+
+| Player | Weights | Regulation | Attack | Defense |
+|---|---|---|---|---|
+| Anthropic, OpenAI, Waymo | Closed | Seeks capture | – | +2 |
+| SpaceX (incl. xAI), Tesla | Closed | Limited | – | +1 |
+| Microsoft | Mixed | Seeks capture | – | +1 |
+| Google, Meta | Mixed | Limited | – | – |
+| Amazon | Open | Limited | +1 | – |
+| Nvidia, China | Open | Fights capture | +2 | – |
+
+The other scenarios use the same positions for the same players. Musk (Tesla, SpaceX, xAI) is Closed and Limited, like SpaceX and Tesla. Hyperscalers, which combines Microsoft and Amazon, has no strategy.
+
+The tracker's Strategies tab places every player on the 3×3 grid. Edit placements per player and the edge under Scenario in the editor. A new game has a "Use strategies" option, and the simulator runs strategies On, Off or Compare and can override the edge from 0% to 50%. Compare one feature at a time: dispositions or strategies.
+
 ## Rules (classic Risk with the metaphor)
 
 - **Turn order:** the scenario's player order, or shuffled. Factions with no territory, and neutrals, are skipped.
 - **Reinforce:** the larger of 3 and territories ÷ 3, plus the bonus for every continent you hold entirely. Place them on your own territories.
-- **Cards:** you draw one card at the end of any turn in which you took a territory. Each territory's card is Talent, Compute or Capital, and there are two Breakthrough wilds. A set is three of a kind, one of each, or any two plus a Breakthrough. Sets pay 4, 6, 8, 10, 12, 15, then 5 more each time. You get +2 armies on one of your territories named on a traded card. With five or more cards you must trade before placing.
+- **Cards:** you draw one card at the end of any turn in which you took a territory. Each territory's card is Talent, Compute or Training Data, and there are two Breakthrough wilds. A set is three of a kind, one of each, or any two plus a Breakthrough. Sets pay 4, 6, 8, 10, 12, 15, then 5 more each time. You get +2 armies on one of your territories named on a traded card. With five or more cards you must trade before placing.
 - **Attack:** from a territory with at least 2 armies into an adjacent enemy. The attacker rolls 1–3 dice (always leaving one army behind) and the defender rolls up to 2. The highest dice are compared pairwise, and ties go to the defender. Blitz repeats the roll until the target falls or the attacker is down to one army. You may attack as many times as you like.
 - **Move in:** after a capture, move at least as many armies as dice rolled, and at most all but one.
 - **Elimination:** you take the eliminated player's cards. Holding six or more after that forces immediate trades.
@@ -61,6 +86,7 @@ Each move is a heuristic: one step at a time, so the UI can animate it.
 - **Reinforce:** stack the border square with the best mix of a valuable target and enemy pressure.
 - **Attack:** go after the square with the best ratio of armies to defenders, weighted by how close it brings you to a whole continent, whether it breaks a rival's monopoly, and whether it finishes off a weak player (neutrals don't count: they hold no cards).
 - **Dispositions:** allies are left alone, partners are a last resort, and enemies are preferred (see Dispositions).
+- **Strategies:** the odds it needs before attacking are scaled by about 0.3 × edge per point of the attacker's attack points minus the defender's defense points, so it presses with an attack edge and avoids well-defended players.
 - **Aggression** runs from 0 (cautious) to 1 (aggressive) and lowers the odds the player needs before attacking.
 - **Cards:** trade when holding four or more, preferring a set that earns the +2 territory bonus.
 - **Move in:** move everything forward unless the square you left is still threatened.
@@ -74,7 +100,7 @@ Each game uses seed + index, so any run reproduces exactly on any platform. Game
 - game length histogram
 - mean territories and armies at the end of each round (round 0 is the starting board), with each finished game's final state carried forward
 - share of all rounds in which each player held each continent's monopoly
-- with Compare: win share with dispositions on and off, from the same seeds
+- with Compare: win share with dispositions or strategies on and off, from the same seeds
 
 ## Not built
 

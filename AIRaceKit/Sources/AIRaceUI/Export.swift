@@ -33,12 +33,13 @@ enum Exporter {
         return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 
-    /// The images in the style of the PDF (board, standings, one per continent), plus dispositions when a scenario has any.
+    /// The images in the style of the PDF (board, standings, one per continent), plus dispositions and strategies when a scenario has them.
     static func images(_ s: Scenario) -> [ExportFile] {
         var out: [ExportFile] = []
         if let d = png(BoardCard(scenario: s), width: 1400) { out.append(ExportFile(data: d, name: "ai-race-board.png")) }
         if let d = png(StandingsCard(scenario: s), width: 1000) { out.append(ExportFile(data: d, name: "standings.png")) }
         if !s.relations.isEmpty, let d = png(DispositionsExportCard(scenario: s), width: 1100) { out.append(ExportFile(data: d, name: "dispositions.png")) }
+        if s.hasStrategies, let d = png(StrategiesCard(scenario: s), width: 1000) { out.append(ExportFile(data: d, name: "strategies.png")) }
         for c in s.continents {
             if let d = png(ContinentCard(scenario: s, continent: c), width: 700) { out.append(ExportFile(data: d, name: "\(c.id).png")) }
         }

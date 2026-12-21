@@ -56,70 +56,90 @@
       "id": "anthropic",
       "isNeutral": false,
       "name": "Anthropic",
-      "shortName": "Anthropic"
+      "regulation": "seeks",
+      "shortName": "Anthropic",
+      "weights": "closed"
     },
     {
       "color": "#3F8F87",
       "id": "openai",
       "isNeutral": false,
       "name": "OpenAI",
-      "shortName": "OpenAI"
+      "regulation": "seeks",
+      "shortName": "OpenAI",
+      "weights": "closed"
     },
     {
       "color": "#3F6FDB",
       "id": "google",
       "isNeutral": false,
       "name": "Google",
-      "shortName": "Google"
+      "regulation": "limited",
+      "shortName": "Google",
+      "weights": "mixed"
     },
     {
       "color": "#7E57C9",
       "id": "musk",
       "isNeutral": false,
       "name": "Musk (Tesla, SpaceX, xAI)",
-      "shortName": "Musk"
+      "regulation": "limited",
+      "shortName": "Musk",
+      "weights": "closed"
     },
     {
       "color": "#C93A48",
       "id": "china",
       "isNeutral": false,
       "name": "China",
-      "shortName": "China"
+      "regulation": "fights",
+      "shortName": "China",
+      "weights": "open"
     },
     {
       "color": "#6C9B33",
       "id": "nvidia",
       "isNeutral": false,
       "name": "Nvidia",
-      "shortName": "Nvidia"
+      "regulation": "fights",
+      "shortName": "Nvidia",
+      "weights": "open"
     },
     {
       "color": "#C74CA0",
       "id": "meta",
       "isNeutral": false,
       "name": "Meta",
-      "shortName": "Meta"
+      "regulation": "limited",
+      "shortName": "Meta",
+      "weights": "mixed"
     },
     {
       "color": "#A88C2C",
       "id": "hyperscalers",
       "isNeutral": false,
       "name": "Hyperscalers (Microsoft, Amazon)",
-      "shortName": "Hyperscalers"
+      "regulation": "limited",
+      "shortName": "Hyperscalers",
+      "weights": "mixed"
     },
     {
       "color": "#6E757D",
       "id": "waymo",
       "isNeutral": false,
       "name": "Waymo (Google-owned)",
-      "shortName": "Waymo"
+      "regulation": "seeks",
+      "shortName": "Waymo",
+      "weights": "closed"
     },
     {
       "color": "#9DA3AA",
       "id": "neutral",
       "isNeutral": true,
       "name": "Neutral (TSMC, Broadcom)",
-      "shortName": "Neutral"
+      "regulation": "limited",
+      "shortName": "Neutral",
+      "weights": "mixed"
     }
   ],
   "height": 820,
@@ -459,6 +479,7 @@
     }
   ],
   "name": "Cash on hand",
+  "strategyEdge": 0.15,
   "summary": "Territory is market share: future cash. Armies are cash on hand, scaled to Google at 30. A whole continent pays monopoly rent.",
   "territories": [
     {

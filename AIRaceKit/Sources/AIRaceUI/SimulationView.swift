@@ -12,9 +12,12 @@ struct SimulationView: View {
     @State private var total = 0
     @State private var running: Task<Void, Never>?
     @State private var result: SimulationResult?
-    /// The same run with dispositions off, when comparing.
+    /// The same run with the compared feature off, when comparing.
     @State private var without: SimulationResult?
-    @State private var mode = DispositionMode.on
+    /// The feature the finished comparison turned off.
+    @State private var compared: Feature?
+    @State private var dispositionMode = FeatureMode.on
+    @State private var strategyMode = FeatureMode.on
     /// In a comparison, which run's full charts to show.
     @State private var detailOn = true
     @State private var exportCSV = false
@@ -32,10 +35,10 @@ struct SimulationView: View {
                     ProgressView(value: Double(min(done, total)), total: Double(max(1, total))) { Text("Played \(done) of \(total) games") }
                 }
                 if let r = result {
-                    if let off = without {
-                        DispositionComparison(on: r, off: off)
+                    if let off = without, let feature = compared {
+                        FeatureComparison(on: r, off: off, feature: feature)
                         Picker("Details", selection: $detailOn) {
-                            Text("Details: dispositions on").tag(true); Text("Details: dispositions off").tag(false)
+                            Text("Details: \(feature.noun) on").tag(true); Text("Details: \(feature.noun) off").tag(false)
                         }
                         .pickerStyle(.segmented).frame(maxWidth: 480)
                     }
@@ -80,15 +83,26 @@ struct SimulationView: View {
                 if !scenario.relations.isEmpty {
                     GridRow {
                         Text("Dispositions")
-                        Picker("Dispositions", selection: $mode) { ForEach(DispositionMode.allCases, id: \.self) { Text($0.rawValue) } }
-                            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300)
+                        modePicker("Dispositions", $dispositionMode)
+                    }
+                }
+                if hasPlacements {
+                    GridRow {
+                        Text("Strategies")
+                        modePicker("Strategies", $strategyMode)
+                    }
+                    if strategyMode != .off {
+                        GridRow {
+                            Text("Edge per point")
+                            Stepper("\(edgePercent)%", value: Binding(get: { edgePercent }, set: { config.strategyEdge = Double($0) / 100 }), in: 0...50, step: 5)
+                        }
                     }
                 }
             }
             .foregroundStyle(Theme.text)
             .disabled(running != nil).opacity(running != nil ? 0.5 : 1)
-            if !scenario.relations.isEmpty {
-                Text("Off plays every pair as Competitors: no alliances, and armies move only through their own land. Compare plays the same games with the same seeds both ways.")
+            if !scenario.relations.isEmpty || hasPlacements {
+                Text("Dispositions off plays every pair as Competitors: no alliances, and armies move only through their own land. Strategies off gives no one an edge on the dice. Compare plays the same games with the same seeds with one feature on and then off; compare one feature at a time.")
                     .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             DisclosureGroup("Aggression per player") {
@@ -106,7 +120,7 @@ struct SimulationView: View {
             }
             HStack {
                 if running == nil {
-                    Button { run() } label: { Label(mode == .compare ? "Run \(config.runs) games each way" : "Run \(config.runs) games", systemImage: "play.fill") }
+                    Button { run() } label: { Label(comparing != nil ? "Run \(config.runs) games each way" : "Run \(config.runs) games", systemImage: "play.fill") }
                         .buttonStyle(.borderedProminent)
                         .disabled(!problems.isEmpty)
                 } else {
@@ -117,6 +131,29 @@ struct SimulationView: View {
     }
 
     private var problems: [String] { scenario.validate() }
+
+    /// Whether any player has a strategy that would give an edge.
+    private var hasPlacements: Bool { scenario.factions.contains { $0.attackPoints + $0.defensePoints > 0 } }
+
+    private var edgePercent: Int { Int(((config.strategyEdge ?? scenario.strategyEdge) * 100).rounded()) }
+
+    /// The feature set to Compare, if any. Picking Compare for one feature sets the other back to On.
+    private var comparing: Feature? {
+        if !scenario.relations.isEmpty && dispositionMode == .compare { return .dispositions }
+        if hasPlacements && strategyMode == .compare { return .strategies }
+        return nil
+    }
+
+    private func modePicker(_ title: String, _ mode: Binding<FeatureMode>) -> some View {
+        Picker(title, selection: Binding(get: { mode.wrappedValue }, set: { m in
+            if m == .compare {
+                if dispositionMode == .compare { dispositionMode = .on }
+                if strategyMode == .compare { strategyMode = .on }
+            }
+            mode.wrappedValue = m
+        })) { ForEach(FeatureMode.allCases, id: \.self) { Text($0.rawValue) } }
+            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300)
+    }
 
     private var shown: SimulationResult? { without != nil && !detailOn ? without : result }
 
@@ -130,7 +167,7 @@ struct SimulationView: View {
         guard let r = shown ?? result else { return nil }
         // SimulationResults is already a stack of cards: no outer card, just the page behind them.
         let card = VStack(spacing: 16) {
-            if let on = result, let off = without { DispositionComparison(on: on, off: off) }
+            if let on = result, let off = without, let feature = compared { FeatureComparison(on: on, off: off, feature: feature) }
             SimulationResults(result: r)
         }
         .padding()
@@ -140,22 +177,24 @@ struct SimulationView: View {
 
     private func run() {
         guard problems.isEmpty else { return }
-        // A scenario without dispositions plays the same either way, so it always runs once.
-        let m = scenario.relations.isEmpty ? .on : mode
+        // A feature the scenario doesn't use plays the same either way, so it stays on and never doubles the run.
+        let feature = comparing
         done = 0
-        total = m == .compare ? 2 * config.runs : config.runs
-        result = nil; without = nil; detailOn = true
+        total = feature != nil ? 2 * config.runs : config.runs
+        result = nil; without = nil; compared = nil; detailOn = true
         let s = scenario, runs = config.runs
         var c = config
-        c.useDispositions = m != .off
+        c.useDispositions = scenario.relations.isEmpty || dispositionMode != .off
+        c.useStrategies = !hasPlacements || strategyMode != .off
         running = Task {
             let r = await Simulator.run(s, config: c) { n in Task { @MainActor in done = max(done, n) } }
             guard !Task.isCancelled else { running = nil; return }
-            if m == .compare {
-                c.useDispositions = false
+            if let feature {
+                if feature == .dispositions { c.useDispositions = false } else { c.useStrategies = false }
                 let off = await Simulator.run(s, config: c) { n in Task { @MainActor in done = max(done, runs + n) } }
                 guard !Task.isCancelled else { running = nil; return }
                 without = off
+                compared = feature
             }
             result = r
             running = nil
@@ -163,31 +202,38 @@ struct SimulationView: View {
     }
 }
 
-enum DispositionMode: String, CaseIterable { case on = "On", off = "Off", compare = "Compare" }
+enum FeatureMode: String, CaseIterable { case on = "On", off = "Off", compare = "Compare" }
 
-/// Dispositions on vs off: win share per player from the same games and seeds, and the change.
-struct DispositionComparison: View {
+/// A feature a simulation can turn off to see what it changes.
+enum Feature: String {
+    case dispositions = "Dispositions", strategies = "Strategies"
+    var noun: String { rawValue.lowercased() }
+}
+
+/// A feature on vs off: win share per player from the same games and seeds, and the change.
+struct FeatureComparison: View {
     let on: SimulationResult
     let off: SimulationResult
+    let feature: Feature
     private var s: Scenario { on.scenario }
     private var players: [Int] { on.players.sorted { on.winShare($0) > on.winShare($1) } }
 
     var body: some View {
         Tile {
-            Text("Dispositions on vs off").font(.title3.bold()).foregroundStyle(Theme.text)
-            Text("\(on.games) games each way with the same seeds; only dispositions differ. Mean length \(on.meanLength, specifier: "%.1f") rounds on, \(off.meanLength, specifier: "%.1f") off.")
+            Text("\(feature.rawValue) on vs off").font(.title3.bold()).foregroundStyle(Theme.text)
+            Text("\(on.games) games each way with the same seeds; only \(feature.noun) differ. Mean length \(on.meanLength, specifier: "%.1f") rounds on, \(off.meanLength, specifier: "%.1f") off.")
                 .font(.callout).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             Chart {
                 ForEach(players, id: \.self) { f in
                     BarMark(x: .value("Win share", on.winShare(f)), y: .value("Player", s.label(f)))
-                        .foregroundStyle(Theme.color(s.factions[f])).position(by: .value("Dispositions", "On"))
+                        .foregroundStyle(Theme.color(s.factions[f])).position(by: .value(feature.rawValue, "On"))
                     BarMark(x: .value("Win share", off.winShare(f)), y: .value("Player", s.label(f)))
-                        .foregroundStyle(Theme.color(s.factions[f]).opacity(0.35)).position(by: .value("Dispositions", "Off"))
+                        .foregroundStyle(Theme.color(s.factions[f]).opacity(0.35)).position(by: .value(feature.rawValue, "Off"))
                 }
             }
             .chartXAxis { AxisMarks(format: FloatingPointFormatStyle<Double>.Percent()) }
             .frame(height: CGFloat(players.count) * 40 + 40)
-            Text("Solid: dispositions on. Faded: off. Win share counts outright wins and leads at the round cap.").font(.caption).foregroundStyle(Theme.muted)
+            Text("Solid: \(feature.noun) on. Faded: off. Win share counts outright wins and leads at the round cap.").font(.caption).foregroundStyle(Theme.muted)
             Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 8) {
                 GridRow {
                     Eyebrow(text: "Player").gridColumnAlignment(.leading)

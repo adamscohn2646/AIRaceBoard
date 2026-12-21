@@ -9,6 +9,7 @@ struct GameSetupView: View {
     @State private var setup: [PlayerSetup] = []
     @State private var shuffle = false
     @State private var dispositions = true
+    @State private var strategies = true
     @State private var seed = String(UInt64.random(in: 1...999_999))
 
     private var players: [Faction] {
@@ -53,6 +54,12 @@ struct GameSetupView: View {
                         Text("Off: every pair plays as Competitors, with no alliances.")
                     }
                 }
+                if scenario.hasStrategies {
+                    Toggle(isOn: $strategies) {
+                        Text("Use strategies")
+                        Text("Off: no player gets an edge on the dice.")
+                    }
+                }
                 LabeledContent("Dice seed") {
                     TextField("Dice seed", text: $seed)
                         .multilineTextAlignment(.trailing)
@@ -63,7 +70,8 @@ struct GameSetupView: View {
             }
             Section {
                 Button {
-                    library.startGame(dispositions ? scenario : scenario.withoutDispositions, setup: setup, seed: UInt64(seed) ?? 1, shuffle: shuffle)
+                    let played = SimulationConfig(useDispositions: dispositions, useStrategies: strategies).applied(to: scenario)
+                    library.startGame(played, setup: setup, seed: UInt64(seed) ?? 1, shuffle: shuffle)
                     onStart()
                 } label: { Label("Start game", systemImage: "play.fill").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)
@@ -318,8 +326,16 @@ struct BattleView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Eyebrow(text: "Last roll: \(game.name(battle.from)) → \(game.name(battle.to))")
-            HStack { Text("Attack").frame(width: 60, alignment: .leading); ForEach(Array(battle.attack.enumerated()), id: \.offset) { Die(value: $1, attack: true) } }
-            HStack { Text("Defend").frame(width: 60, alignment: .leading); ForEach(Array(battle.defend.enumerated()), id: \.offset) { Die(value: $1, attack: false) } }
+            HStack {
+                Text("Attack").frame(width: 60, alignment: .leading)
+                ForEach(Array(battle.attack.enumerated()), id: \.offset) { Die(value: $1, attack: true) }
+                EdgeMark(points: battle.attackEdge)
+            }
+            HStack {
+                Text("Defend").frame(width: 60, alignment: .leading)
+                ForEach(Array(battle.defend.enumerated()), id: \.offset) { Die(value: $1, attack: false) }
+                EdgeMark(points: battle.defendEdge)
+            }
             Text("Attacker lost \(battle.attackerLost), defender lost \(battle.defenderLost)\(battle.conquered ? ": taken." : ".")")
                 .font(.caption).foregroundStyle(Theme.muted)
         }
@@ -334,5 +350,16 @@ struct Die: View {
         Image(systemName: "die.face.\(value).fill").font(.title2)
             .foregroundStyle(attack ? Color(hex: "#C93A48") : Color(hex: "#ECEFF3"))
             .accessibilityLabel("\(attack ? "Attack" : "Defence") die \(value)")
+    }
+}
+
+/// "+1 edge" beside dice that a strategy raised.
+struct EdgeMark: View {
+    let points: Int
+    var body: some View {
+        if points > 0 {
+            Text("+\(points) edge").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                .help("A strategy added \(points) to the top die.")
+        }
     }
 }

@@ -42,7 +42,7 @@ import AIRaceCore
     @Test func tradingFromTheController() {
         let c = humanGame()
         var g = c.state
-        g.players[g.current].cards = [Card(territory: nil, kind: .talent), Card(territory: nil, kind: .compute), Card(territory: nil, kind: .capital)]
+        g.players[g.current].cards = [Card(territory: nil, kind: .talent), Card(territory: nil, kind: .compute), Card(territory: nil, kind: .trainingData)]
         let c2 = GameController(g, saveURL: nil); c2.paused = true
         let set = c2.state.sets().first!
         c2.trade(set)
@@ -70,7 +70,8 @@ import AIRaceCore
 
     @Test func exportsEightImagesAndJSON() throws {
         let files = Exporter.images(cash)
-        #expect(files.map(\.name) == ["ai-race-board.png", "standings.png"] + cash.continents.map { "\($0.id).png" })
+        #expect(files.map(\.name) == ["ai-race-board.png", "standings.png", "strategies.png"] + cash.continents.map { "\($0.id).png" })
+        #expect(!Exporter.images(cash.withoutStrategies).map(\.name).contains("strategies.png"))
         for f in files { #expect(f.data.starts(with: [0x89, 0x50, 0x4E, 0x47])) }   // PNG signature
         if let dir = ProcessInfo.processInfo.environment["AIRACE_EXPORT_DIR"] {
             for f in files { try f.data.write(to: URL(fileURLWithPath: dir).appending(path: f.name)) }
@@ -90,6 +91,28 @@ import AIRaceCore
         // The rings render for every player, including neutrals.
         for f in ipo.factions {
             #expect(ImageRenderer(content: PlayerRings(geometry: DispositionGeometry(ipo), focus: .constant(f.id)).frame(width: 500)).cgImage != nil)
+        }
+    }
+
+    @Test func strategiesRender() async throws {
+        let ipo = ScenarioStore.builtIns().first { $0.id == "anthropic-ipo-credit-crunch" }!
+        let d = try #require(Exporter.images(ipo).first { $0.name == "strategies.png" })
+        #expect(d.data.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        if let dir = ProcessInfo.processInfo.environment["AIRACE_EXPORT_DIR"] {
+            try d.data.write(to: URL(fileURLWithPath: dir).appending(path: "strategies.png"))
+        }
+        // Every square's caption, and a card with the edge at 0 or no players, all draw.
+        #expect(StrategyCell.edgeText(attack: 2, defense: 0) == "Attack +2")
+        #expect(StrategyCell.edgeText(attack: 1, defense: 1) == "Attack +1 · Defense +1")
+        #expect(StrategyCell.edgeText(attack: 0, defense: 0) == "No edge")
+        var empty = ipo; empty.factions = []; empty.strategyEdge = 0
+        #expect(ImageRenderer(content: StrategiesCard(scenario: empty).frame(width: 360)).cgImage != nil)
+        let on = await Simulator.run(ipo, config: SimulationConfig(runs: 20, maxRounds: 15, seed: 2))
+        let off = await Simulator.run(ipo, config: SimulationConfig(runs: 20, maxRounds: 15, seed: 2, useStrategies: false))
+        let png = Exporter.png(FeatureComparison(on: on, off: off, feature: .strategies), width: 900)
+        #expect(png?.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)
+        if let dir = ProcessInfo.processInfo.environment["AIRACE_EXPORT_DIR"], let png {
+            try png.write(to: URL(fileURLWithPath: dir).appending(path: "strategies-comparison.png"))
         }
     }
 
@@ -126,7 +149,7 @@ import AIRaceCore
         let ipo = ScenarioStore.builtIns().first { $0.id == "anthropic-ipo-credit-crunch" }!
         let on = await Simulator.run(ipo, config: SimulationConfig(runs: 20, maxRounds: 15, seed: 2))
         let off = await Simulator.run(ipo, config: SimulationConfig(runs: 20, maxRounds: 15, seed: 2, useDispositions: false))
-        let png = Exporter.png(DispositionComparison(on: on, off: off), width: 900)
+        let png = Exporter.png(FeatureComparison(on: on, off: off, feature: .dispositions), width: 900)
         #expect(png?.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)
         if let dir = ProcessInfo.processInfo.environment["AIRACE_EXPORT_DIR"], let png {
             try png.write(to: URL(fileURLWithPath: dir).appending(path: "comparison.png"))

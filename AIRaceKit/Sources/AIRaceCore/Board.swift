@@ -10,6 +10,8 @@ public struct Board: Sendable {
     public let territoryIndex: [String: Int]
     /// `dispositions[f][g]`: how faction f regards faction g, by index.
     public let dispositions: [[Disposition]]
+    /// Strategy points per faction, by index.
+    public let attackPoints: [Int], defensePoints: [Int]
 
     public init(_ s: Scenario) {
         scenario = s
@@ -33,6 +35,8 @@ public struct Board: Sendable {
             d[a][b] = r.disposition; d[b][a] = r.disposition
         }
         dispositions = d
+        attackPoints = s.factions.map(\.attackPoints)
+        defensePoints = s.factions.map(\.defensePoints)
     }
 
     public var count: Int { scenario.territories.count }

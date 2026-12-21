@@ -12,11 +12,22 @@ public struct SimulationConfig: Codable, Hashable, Sendable {
     public var aggression: [String: Double]
     /// Off plays the scenario with every pair Competitors (`Scenario.withoutDispositions`).
     public var useDispositions: Bool
+    /// Off plays every player Mixed and Limited (`Scenario.withoutStrategies`).
+    public var useStrategies: Bool
+    /// Replaces the scenario's strategy edge when set.
+    public var strategyEdge: Double?
 
     public init(runs: Int = 200, maxRounds: Int = 60, seed: UInt64 = 1, shuffleOrder: Bool = true, aggression: [String: Double] = [:],
-                useDispositions: Bool = true) {
+                useDispositions: Bool = true, useStrategies: Bool = true, strategyEdge: Double? = nil) {
         self.runs = runs; self.maxRounds = maxRounds; self.seed = seed; self.shuffleOrder = shuffleOrder; self.aggression = aggression
-        self.useDispositions = useDispositions
+        self.useDispositions = useDispositions; self.useStrategies = useStrategies; self.strategyEdge = strategyEdge
+    }
+
+    /// The scenario as this configuration plays it.
+    public func applied(to s: Scenario) -> Scenario {
+        var s = useDispositions ? s : s.withoutDispositions
+        if !useStrategies { s = s.withoutStrategies } else if let e = strategyEdge { s.strategyEdge = min(1, max(0, e)) }
+        return s
     }
 }
 
@@ -72,8 +83,8 @@ public struct SimulationResult: Sendable {
         return rows.joined(separator: "\n") + "\n"
     }
 
-    /// One row per player: win share with dispositions on and off, and the change in percentage points.
-    /// Both runs should be the same scenario, games and seed, differing only in `useDispositions`.
+    /// One row per player: win share with a feature (dispositions or strategies) on and off, and the change in
+    /// percentage points. Both runs should be the same scenario, games and seed, differing only in that feature.
     public static func comparisonCSV(on: SimulationResult, off: SimulationResult) -> String {
         var rows = ["faction,win_share_on,win_share_off,change_points,eliminated_on,eliminated_off"]
         for f in on.players {
@@ -94,7 +105,7 @@ public enum Simulator {
 
     /// Plays one all-computer game to the end or the round cap. The scenario must pass `validate()`; `run` checks.
     public static func play(_ scenario: Scenario, config: SimulationConfig, index: Int) -> GameSummary {
-        let scenario = config.useDispositions ? scenario : scenario.withoutDispositions
+        let scenario = config.applied(to: scenario)
         let setup = scenario.factions.map { PlayerSetup(factionID: $0.id, controller: .computer, aggression: config.aggression[$0.id] ?? 0.5) }
         var g = GameState(scenario: scenario, setup: setup, seed: config.seed &+ UInt64(index) &* 0x9E37_79B9, shuffleOrder: config.shuffleOrder, logging: false)
         g.roundLimit = min(scenario.turnLimit ?? .max, max(1, config.maxRounds))

@@ -44,6 +44,7 @@ public extension Scenario {
         }
         if let g = territoryGoal, g < 1 || g > territories.count { issues.append("The territory goal must be between 1 and \(territories.count).") }
         if let l = turnLimit, l < 1 { issues.append("The round limit must be at least 1.") }
+        if !(0...1).contains(strategyEdge) { issues.append("The strategy edge must be between 0% and 100%.") }
         return issues
     }
 
@@ -69,7 +70,7 @@ public extension Scenario {
     mutating func addTerritory(name: String = "New territory", x: Double, y: Double) -> String {
         let id = Self.makeID(name, taken: territories.map(\.id))
         let owner = factions.first(where: { !$0.isNeutral })?.id ?? factions.first?.id ?? ""
-        let kinds: [CardKind] = [.talent, .compute, .capital]
+        let kinds: [CardKind] = [.talent, .compute, .trainingData]
         territories.append(Territory(id: id, name: name, continent: continents.first?.id ?? "", x: x, y: y,
                                      owner: owner, armies: 1, card: kinds[territories.count % 3]))
         return id

@@ -204,6 +204,15 @@ struct EditorView: View {
             optionalStepper("Round limit", $draft.turnLimit, range: 1...500, default: 30)
             Text("With neither, a game ends when one player is left. Neutrals never need to be beaten.").font(.caption).foregroundStyle(.secondary)
         }
+        Section("Strategies") {
+            LabeledContent("Edge per point") {
+                Stepper("\(Int((draft.strategyEdge * 100).rounded()))%",
+                        value: Binding(get: { Int((draft.strategyEdge * 100).rounded()) }, set: { v in edit { draft.strategyEdge = Double(v) / 100 } }),
+                        in: 0...50, step: 5)
+            }
+            Text("Each strategy point is this chance to add 1 to the top die. Closed weights and Seeks capture help defense; Open weights and Fights capture help attacks. Set each player's strategy under Players.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
         Section("Counts") {
             LabeledContent("Territories", value: "\(draft.territories.count)")
             LabeledContent("Borders", value: "\(draft.links.count)")
@@ -265,6 +274,15 @@ struct EditorView: View {
                 TextField("Short name", text: $f.shortName)
                 Toggle("Neutral (only defends)", isOn: $f.isNeutral)
                 LabeledContent("Holds", value: "\(draft.territories.filter { $0.owner == f.id }.count) territories")
+                if !f.isNeutral {
+                    Picker("Weights", selection: Binding(get: { f.weights }, set: { w in edit { f.weights = w } })) {
+                        ForEach(Weights.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Picker("Regulation", selection: Binding(get: { f.regulation }, set: { r in edit { f.regulation = r } })) {
+                        ForEach(Regulation.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Text(StrategyCell.edgeText(attack: f.attackPoints, defense: f.defensePoints)).font(.caption).foregroundStyle(.secondary)
+                }
                 DisclosureGroup("Dispositions (\(draft.relations.filter { $0.touches(f.id) }.count) set)") {
                     ForEach(draft.factions.filter { $0.id != f.id }) { other in
                         Picker(other.name, selection: Binding(get: { draft.disposition(f.id, other.id) },

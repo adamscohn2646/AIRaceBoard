@@ -18,7 +18,7 @@ func tiny(goal: Int? = nil, limit: Int? = nil) -> Scenario {
                           Continent(id: "east", name: "East", subtitle: "", bonus: 5, labelX: 0, labelY: 0)],
              territories: [Territory(id: "a", name: "A", continent: "west", x: 0, y: 0, owner: "red", armies: 10, card: .talent),
                            Territory(id: "b", name: "B", continent: "west", x: 1, y: 0, owner: "blue", armies: 1, brand: "Blu", card: .compute),
-                           Territory(id: "c", name: "C", continent: "east", x: 2, y: 0, owner: "blue", armies: 3, card: .capital),
+                           Territory(id: "c", name: "C", continent: "east", x: 2, y: 0, owner: "blue", armies: 3, card: .trainingData),
                            Territory(id: "d", name: "D", continent: "east", x: 3, y: 0, owner: "grey", armies: 2, card: .talent)],
              links: [Link("a", "b"), Link("b", "c"), Link("c", "d")], territoryGoal: goal, turnLimit: limit)
 }
@@ -127,7 +127,7 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
     @Test func setRules() {
         func c(_ k: CardKind...) -> [Card] { k.map { Card(territory: nil, kind: $0) } }
         #expect(GameState.isSet(c(.talent, .talent, .talent)))
-        #expect(GameState.isSet(c(.talent, .compute, .capital)))
+        #expect(GameState.isSet(c(.talent, .compute, .trainingData)))
         #expect(GameState.isSet(c(.talent, .talent, .wild)))
         #expect(!GameState.isSet(c(.talent, .talent, .compute)))
         #expect(!GameState.isSet(c(.talent, .compute)))
@@ -246,7 +246,7 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
     @Test func mustTradeAtFiveCardsAndTradeAddsArmies() throws {
         var g = game(tiny())
         g.players[0].cards = [.init(territory: 0, kind: .talent), .init(territory: nil, kind: .talent), .init(territory: nil, kind: .talent),
-                              .init(territory: nil, kind: .compute), .init(territory: nil, kind: .capital)]
+                              .init(territory: nil, kind: .compute), .init(territory: nil, kind: .trainingData)]
         #expect(g.mustTrade)
         expectFail(.mustTrade) { try g.place(0, 1) }
         expectFail(.invalidSet) { try g.trade([0, 1, 3]) }
@@ -475,7 +475,7 @@ func expectFail(_ e: GameError, sourceLocation: SourceLocation = #_sourceLocatio
         s.territories[2].owner = "green"; s.territories[3].owner = "green"   // Blue holds only B (1 army)
         var g = game(s)
         g.players[0].cards = (0..<3).map { _ in Card(territory: nil, kind: .compute) }
-        g.players[1].cards = (0..<3).map { _ in Card(territory: nil, kind: .capital) }
+        g.players[1].cards = (0..<3).map { _ in Card(territory: nil, kind: .trainingData) }
         try g.place(0, g.reinforcements)
         while true {
             if case .occupy = g.phase { break }
@@ -847,5 +847,123 @@ func firstTarget(_ s: Scenario) -> String? {
         #expect(labels[0] == "Anthropic" && labels[1] == "OpenAI" && labels[2] == "Google")
         s.factions[1].name = s.factions[0].name
         #expect(Set(s.factions.indices.map(s.label)).count == s.factions.count)
+    }
+}
+
+@Suite struct Strategies {
+    /// Tiny, with Red and Blue given strategies and an edge.
+    func board(red: (Weights, Regulation), blue: (Weights, Regulation), edge: Double) -> Scenario {
+        var s = tiny()
+        (s.factions[0].weights, s.factions[0].regulation) = red
+        (s.factions[1].weights, s.factions[1].regulation) = blue
+        s.strategyEdge = edge
+        return s
+    }
+
+    @Test func pointsFollowThePositions() {
+        func f(_ w: Weights, _ r: Regulation, neutral: Bool = false) -> Faction {
+            Faction(id: "x", name: "X", shortName: "X", color: "#000000", isNeutral: neutral, weights: w, regulation: r)
+        }
+        #expect((f(.open, .fights).attackPoints, f(.open, .fights).defensePoints) == (2, 0))
+        #expect((f(.closed, .seeks).attackPoints, f(.closed, .seeks).defensePoints) == (0, 2))
+        #expect((f(.closed, .fights).attackPoints, f(.closed, .fights).defensePoints) == (1, 1))
+        #expect((f(.mixed, .limited).attackPoints, f(.mixed, .limited).defensePoints) == (0, 0))
+        #expect((f(.open, .seeks, neutral: true).attackPoints, f(.open, .seeks, neutral: true).defensePoints) == (0, 0))
+    }
+
+    @Test func ipoPlacementsAsAgreed() {
+        let s = builtIn("anthropic-ipo-credit-crunch")
+        let placed = Dictionary(uniqueKeysWithValues: s.factions.map { ($0.id, ($0.weights, $0.regulation)) })
+        let want: [String: (Weights, Regulation)] = [
+            "anthropic": (.closed, .seeks), "openai": (.closed, .seeks), "waymo": (.closed, .seeks),
+            "spacex": (.closed, .limited), "tesla": (.closed, .limited), "microsoft": (.mixed, .seeks),
+            "google": (.mixed, .limited), "meta": (.mixed, .limited), "amazon": (.open, .limited),
+            "nvidia": (.open, .fights), "china": (.open, .fights), "tsmc": (.mixed, .limited), "broadcom": (.mixed, .limited)]
+        for (id, p) in want { #expect(placed[id]! == p, "\(id)") }
+        #expect(s.strategyEdge == 0.15 && s.hasStrategies)
+        for s in builtIns { #expect(s.hasStrategies, "\(s.id)") }
+    }
+
+    @Test func olderFilesLoadAsNeutral() throws {
+        var json = String(decoding: try ScenarioStore.encode(tiny()), as: UTF8.self)
+        for key in ["weights", "regulation", "strategyEdge"] {
+            json = json.split(separator: "\n").filter { !$0.contains("\"\(key)\"") }.joined(separator: "\n")
+        }
+        let s = try ScenarioStore.decode(Data(json.utf8))
+        #expect(s.factions.allSatisfy { $0.weights == .mixed && $0.regulation == .limited })
+        #expect(s.strategyEdge == Scenario.defaultStrategyEdge && !s.hasStrategies)
+        let placed = board(red: (.open, .fights), blue: (.closed, .seeks), edge: 0.3)
+        #expect(try ScenarioStore.decode(ScenarioStore.encode(placed)) == placed)
+    }
+
+    @Test func edgeRaisesTheTopDie() throws {
+        // A certain edge: Red's top attack die and Blue's top defence die each gain 2, capped at 6.
+        var g = game(board(red: (.open, .fights), blue: (.closed, .seeks), edge: 1))
+        try g.place(0, g.reinforcements)
+        let b = try g.attack(from: 0, to: 1, dice: 3)
+        #expect(b.attackEdge == 2 && b.defendEdge == 2)
+        #expect(b.attack[0] >= 3 && b.defend[0] >= 3)
+        #expect(b.attack == b.attack.sorted(by: >))
+    }
+
+    @Test func noEdgeRollsExactlyAsBefore() throws {
+        // Without points, or with the edge at 0, no extra random draws: the same seed gives the same dice.
+        func roll(_ s: Scenario) throws -> Battle {
+            var g = game(s); try g.place(0, g.reinforcements); return try g.attack(from: 0, to: 1, dice: 3)
+        }
+        let plain = try roll(tiny())
+        #expect(try roll(board(red: (.closed, .limited), blue: (.open, .limited), edge: 0.5)) == plain)  // no attack or defence points used
+        #expect(try roll(board(red: (.open, .fights), blue: (.closed, .seeks), edge: 0)) == plain)
+        #expect(try roll(board(red: (.open, .fights), blue: (.closed, .seeks), edge: 0.5).withoutStrategies) == plain)
+    }
+
+    @Test func edgeShiftsTheOdds() throws {
+        // Many single rolls of 3 dice against 2: attack points make the defender lose more, defence points fewer.
+        func defenderLossShare(_ s: Scenario) throws -> Double {
+            var lost = 0, total = 0
+            for seed in 1...600 as ClosedRange<UInt64> {
+                var g = game(s, seed: seed); g.armies[1] = 5
+                try g.place(0, g.reinforcements)
+                let b = try g.attack(from: 0, to: 1, dice: 3)
+                lost += b.defenderLost; total += b.defenderLost + b.attackerLost
+            }
+            return Double(lost) / Double(total)
+        }
+        let base = try defenderLossShare(tiny())
+        #expect(try defenderLossShare(board(red: (.open, .fights), blue: (.mixed, .limited), edge: 0.5)) > base + 0.03)
+        #expect(try defenderLossShare(board(red: (.mixed, .limited), blue: (.closed, .seeks), edge: 0.5)) < base - 0.03)
+    }
+
+    @Test func computerWeighsTheEdge() {
+        let g = game(board(red: (.open, .fights), blue: (.closed, .seeks), edge: 0.15))
+        #expect(ComputerPlayer.strategyFactor(g, 0, 1) == 1)                       // +2 attack against +2 defence
+        let h = game(board(red: (.open, .fights), blue: (.mixed, .limited), edge: 0.15))
+        #expect(ComputerPlayer.strategyFactor(h, 0, 1) > 1 && ComputerPlayer.strategyFactor(h, 1, 0) == 1)
+        let k = game(board(red: (.mixed, .limited), blue: (.closed, .seeks), edge: 0.15))
+        #expect(ComputerPlayer.strategyFactor(k, 0, 1) < 1)
+    }
+
+    @Test func simulationOnOffAndOverride() async {
+        let s = builtIn("anthropic-ipo-credit-crunch")
+        #expect(!SimulationConfig(useStrategies: false).applied(to: s).hasStrategies)
+        #expect(SimulationConfig(strategyEdge: 0.4).applied(to: s).strategyEdge == 0.4)
+        #expect(SimulationConfig(strategyEdge: 7).applied(to: s).strategyEdge == 1)
+        #expect(SimulationConfig(useDispositions: false, useStrategies: false).applied(to: s).relations.isEmpty)
+        let on = await Simulator.run(s, config: SimulationConfig(runs: 60, maxRounds: 30, seed: 3))
+        let off = await Simulator.run(s, config: SimulationConfig(runs: 60, maxRounds: 30, seed: 3, useStrategies: false))
+        let again = await Simulator.run(s, config: SimulationConfig(runs: 60, maxRounds: 30, seed: 3, useStrategies: false))
+        #expect(on.games == 60 && off.games == 60)
+        #expect(on.outrightWins != off.outrightWins || on.capLeads != off.capLeads)
+        #expect(off.outrightWins == again.outrightWins && off.lengths == again.lengths)   // still reproducible
+        #expect(SimulationResult.comparisonCSV(on: on, off: off).hasPrefix("faction,win_share_on,win_share_off"))
+    }
+
+    @Test func edgeMustBeAChance() {
+        var s = tiny(); s.strategyEdge = 1.5
+        #expect(s.validate().contains("The strategy edge must be between 0% and 100%."))
+        s.strategyEdge = -0.1
+        #expect(!s.validate().isEmpty)
+        s.strategyEdge = 0.5
+        #expect(s.validate().isEmpty)
     }
 }

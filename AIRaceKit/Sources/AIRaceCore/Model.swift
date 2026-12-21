@@ -10,9 +10,49 @@ public struct Faction: Codable, Hashable, Identifiable, Sendable {
     public var color: String
     /// Neutrals (TSMC, Broadcom) never take a turn; they only defend.
     public var isNeutral: Bool
+    /// Strategy: open or closed weights. Older files have none, which is Mixed.
+    public var weights: Weights
+    /// Strategy: stance on regulatory capture. Older files have none, which is Limited.
+    public var regulation: Regulation
 
-    public init(id: String, name: String, shortName: String, color: String, isNeutral: Bool = false) {
+    public init(id: String, name: String, shortName: String, color: String, isNeutral: Bool = false,
+                weights: Weights = .mixed, regulation: Regulation = .limited) {
         self.id = id; self.name = name; self.shortName = shortName; self.color = color; self.isNeutral = isNeutral
+        self.weights = weights; self.regulation = regulation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        shortName = try c.decode(String.self, forKey: .shortName)
+        color = try c.decode(String.self, forKey: .color)
+        isNeutral = try c.decode(Bool.self, forKey: .isNeutral)
+        weights = try c.decodeIfPresent(Weights.self, forKey: .weights) ?? .mixed
+        regulation = try c.decodeIfPresent(Regulation.self, forKey: .regulation) ?? .limited
+    }
+
+    /// Chances per attack roll to add 1 to the top die: Open weights and Fights capture give one each. Neutrals have none.
+    public var attackPoints: Int { isNeutral ? 0 : (weights == .open ? 1 : 0) + (regulation == .fights ? 1 : 0) }
+    /// Chances per defence roll to add 1 to the top die: Closed weights and Seeks capture give one each.
+    public var defensePoints: Int { isNeutral ? 0 : (weights == .closed ? 1 : 0) + (regulation == .seeks ? 1 : 0) }
+}
+
+/// Strategy: whether a player's models are open. Open helps attacks, Closed helps defence, Mixed neither.
+public enum Weights: String, Codable, CaseIterable, Sendable {
+    case closed, mixed, open
+    public var title: String { rawValue.capitalized }
+}
+
+/// Strategy: a player's stance on regulatory capture. Fights helps attacks, Seeks helps defence, Limited neither.
+public enum Regulation: String, Codable, CaseIterable, Sendable {
+    case seeks, limited, fights
+    public var title: String {
+        switch self {
+        case .seeks: "Seeks capture"
+        case .limited: "Limited"
+        case .fights: "Fights capture"
+        }
     }
 }
 
@@ -32,13 +72,13 @@ public struct Continent: Codable, Hashable, Identifiable, Sendable {
 
 /// The three card kinds, themed to the metaphor, plus the wild card.
 public enum CardKind: String, Codable, CaseIterable, Sendable {
-    case talent, compute, capital, wild
+    case talent, compute, trainingData = "capital", wild  // "capital" keeps saved scenarios loading
 
     public var title: String {
         switch self {
         case .talent: "Talent"
         case .compute: "Compute"
-        case .capital: "Capital"
+        case .trainingData: "Training Data"
         case .wild: "Breakthrough"
         }
     }
@@ -118,13 +158,18 @@ public struct Scenario: Codable, Hashable, Identifiable, Sendable {
     public var turnLimit: Int?
     /// Dispositions that aren't Competitors. Older files have none.
     public var relations: [Relation]
+    /// The chance each strategy point adds 1 to the top die (0...1). Older files use the default.
+    public var strategyEdge: Double
+    public static let defaultStrategyEdge = 0.15
 
     public init(id: String, name: String, date: String, summary: String, width: Double = 1360, height: Double = 820,
                 factions: [Faction], continents: [Continent], territories: [Territory], links: [Link],
-                territoryGoal: Int? = nil, turnLimit: Int? = nil, relations: [Relation] = []) {
+                territoryGoal: Int? = nil, turnLimit: Int? = nil, relations: [Relation] = [],
+                strategyEdge: Double = Scenario.defaultStrategyEdge) {
         self.id = id; self.name = name; self.date = date; self.summary = summary; self.width = width; self.height = height
         self.factions = factions; self.continents = continents; self.territories = territories; self.links = links
         self.territoryGoal = territoryGoal; self.turnLimit = turnLimit; self.relations = relations
+        self.strategyEdge = strategyEdge
     }
 
     public init(from decoder: Decoder) throws {
@@ -142,6 +187,7 @@ public struct Scenario: Codable, Hashable, Identifiable, Sendable {
         territoryGoal = try c.decodeIfPresent(Int.self, forKey: .territoryGoal)
         turnLimit = try c.decodeIfPresent(Int.self, forKey: .turnLimit)
         relations = try c.decodeIfPresent([Relation].self, forKey: .relations) ?? []
+        strategyEdge = try c.decodeIfPresent(Double.self, forKey: .strategyEdge) ?? Scenario.defaultStrategyEdge
     }
 
     /// How two players regard each other. Competitors unless the scenario says otherwise.

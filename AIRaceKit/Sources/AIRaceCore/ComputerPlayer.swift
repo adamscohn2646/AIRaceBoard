@@ -104,17 +104,23 @@ public enum ComputerPlayer {
         for from in g.owner.indices where g.owner[from] == f && g.armies[from] >= 2 {
             for to in g.board.adjacency[from] where hostile[g.owner[to]] {
                 let a = Double(g.armies[from] - 1), d = Double(g.armies[to])
-                // Odds-like ratio; a cautious player wants a bigger edge.
-                let edge = a / d
-                guard edge >= 1.6 - aggr, a >= 2 || d == 1 else { continue }
+                // Odds-like ratio, adjusted for strategy edges; a cautious player wants a better one.
+                let ratio = a / d * strategyFactor(g, f, g.owner[to])
+                guard ratio >= 1.6 - aggr, a >= 2 || d == 1 else { continue }
                 let rel = disp[g.owner[to]]
-                let s = edge * value(g, to, for: f) * preference(rel)
+                let s = ratio * value(g, to, for: f) * preference(rel)
                 if rel == .partners {
                     if s > partnerScore { partnerScore = s; partner = (from, to) }
                 } else if s > score { score = s; best = (from, to) }
             }
         }
         return best ?? partner
+    }
+
+    /// Roughly how much strategy edges change the attacker's loss ratio: about 0.3 × edge per point.
+    /// At a 15% edge, two attack points are worth about +7% and two defence points about −11% (3 dice against 2).
+    static func strategyFactor(_ g: GameState, _ attacker: Int, _ defender: Int) -> Double {
+        1 + 0.3 * g.scenario.strategyEdge * Double(g.board.attackPoints[attacker] - g.board.defensePoints[defender])
     }
 
     static func bestFortify(_ g: GameState) -> (Int, Int, Int)? {
