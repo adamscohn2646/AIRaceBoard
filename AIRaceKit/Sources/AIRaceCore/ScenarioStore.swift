@@ -30,7 +30,7 @@ public struct ScenarioStore: Sendable {
         case builtInReadOnly, badID(String)
         public var errorDescription: String? {
             switch self {
-            case .builtInReadOnly: "Scenarios from the PDF are read-only. Save a copy instead."
+            case .builtInReadOnly: "Built-in scenarios are read-only. Save a copy instead."
             case let .badID(id): "“\(id)” can't be used as a scenario id. Use letters, digits, - and _."
             }
         }

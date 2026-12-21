@@ -22,12 +22,33 @@ extension Disposition {
     }
 }
 
+/// What the disposition views derive from a scenario. Built once per scenario, not on every redraw:
+/// the layout alone is 400 rounds of stress majorization.
+struct DispositionGeometry {
+    let scenario: Scenario
+    let board: Board
+    let layout: [(x: Double, y: Double)]
+    let alliances: [[String]]
+
+    init(_ s: Scenario) {
+        scenario = s; board = Board(s); layout = s.dispositionLayout(); alliances = s.alliances()
+    }
+}
+
 /// The Dispositions tab: a distance graph, one player's rings, or the matrix of every pair.
 struct DispositionsPanel: View {
     let scenario: Scenario
     enum Mode: String, CaseIterable { case graph = "Graph", player = "Player", matrix = "Matrix" }
     @State private var mode = Mode.graph
     @State private var focus: String?
+    @State private var geometry: DispositionGeometry?
+
+    /// The player in the middle of the rings: the one picked, if this scenario has it, else the first.
+    private var focusID: String { Self.focusID(focus, in: scenario) }
+
+    static func focusID(_ picked: String?, in s: Scenario) -> String {
+        picked.flatMap { s.faction($0)?.id } ?? s.factions.first?.id ?? ""
+    }
 
     var body: some View {
         Tile {
@@ -35,11 +56,12 @@ struct DispositionsPanel: View {
             Picker("View", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) } }
                 .pickerStyle(.segmented).frame(maxWidth: 360)
             Text(caption).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            let geo = geometry.flatMap { $0.scenario == scenario ? $0 : nil } ?? DispositionGeometry(scenario)
             switch mode {
             case .graph:
-                DispositionGraph(scenario: scenario) { focus = $0; mode = .player }
+                DispositionGraph(geometry: geo) { focus = $0; mode = .player }
             case .player:
-                PlayerRings(scenario: scenario, focus: Binding(get: { focus ?? scenario.factions.first?.id ?? "" }, set: { focus = $0 }))
+                PlayerRings(geometry: geo, focus: Binding(get: { focusID }, set: { focus = $0 }))
             case .matrix:
                 DispositionMatrix(scenario: scenario)
             }
@@ -47,6 +69,7 @@ struct DispositionsPanel: View {
             Text("Computer players never attack Allies (until only Allies are left) and move armies through their land; attack Partners only when no one else can be attacked; and prefer Enemies as targets when the odds are similar.")
                 .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
+        .onChange(of: scenario, initial: true) { _, s in geometry = DispositionGeometry(s) }
     }
 
     private var caption: String {
@@ -105,16 +128,16 @@ private func hit(_ points: [CGPoint], _ at: CGPoint) -> Int? {
 
 /// Distance graph: positions from `Scenario.dispositionLayout`, alliances shaded, ties drawn by disposition.
 struct DispositionGraph: View {
-    let scenario: Scenario
+    let geometry: DispositionGeometry
     var onSelect: (String) -> Void = { _ in }
+    private var scenario: Scenario { geometry.scenario }
 
     var body: some View {
-        let layout = scenario.dispositionLayout()
-        let board = Board(scenario)
+        let layout = geometry.layout, board = geometry.board
         Canvas { ctx, size in
             let pts = fit(layout, size)
             let shade = min(70, max(40, size.width * 0.1))
-            for group in scenario.alliances() where group.count > 1 {
+            for group in geometry.alliances where group.count > 1 {
                 ctx.drawLayer { layer in
                     layer.opacity = 0.16
                     Blob.draw(group.compactMap { board.factionIndex[$0] }.map { pts[$0] }, in: &layer, color: Disposition.allies.color, padding: shade)
@@ -159,11 +182,20 @@ struct DispositionGraph: View {
 
 /// One player in the middle; everyone else on a ring by how that player regards them.
 struct PlayerRings: View {
-    let scenario: Scenario
+    let geometry: DispositionGeometry
     @Binding var focus: String
     @State private var lastSize = CGSize(width: 600, height: 600)
+    private var scenario: Scenario { geometry.scenario }
 
     var body: some View {
+        if scenario.factions.isEmpty {
+            Text("This scenario has no players.").foregroundStyle(Theme.muted)
+        } else {
+            rings
+        }
+    }
+
+    private var rings: some View {
         VStack(alignment: .leading, spacing: 8) {
             Picker("Player", selection: $focus) { ForEach(scenario.factions) { Text($0.name).tag($0.id) } }
                 .pickerStyle(.menu).fixedSize()
@@ -193,7 +225,7 @@ struct PlayerRings: View {
         }
     }
 
-    private var board: Board { Board(scenario) }
+    private var board: Board { geometry.board }
     private var center: Int { board.factionIndex[focus] ?? 0 }
 
     private func rings(_ size: CGSize) -> [(Disposition, CGFloat)] {
@@ -299,7 +331,7 @@ struct DispositionsExportCard: View {
     var body: some View {
         Tile {
             CardTitle(scenario: scenario, title: "Dispositions")
-            DispositionGraph(scenario: scenario)
+            DispositionGraph(geometry: DispositionGeometry(scenario))
             DispositionMatrix(scenario: scenario, width: 1060)
             DispositionLegend()
         }

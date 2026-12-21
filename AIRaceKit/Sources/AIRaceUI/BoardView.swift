@@ -22,8 +22,7 @@ struct BoardCanvas: View {
     /// Where inside the dragged item it was grabbed, so it doesn't jump to the pointer.
     @State private var grab = CGSize.zero
 
-    /// Board width and height, never zero so the scale stays finite on bad data.
-    private var size: CGSize { CGSize(width: max(1, scenario.width.isFinite ? scenario.width : 1), height: max(1, scenario.height.isFinite ? scenario.height : 1)) }
+    private var size: CGSize { scenario.boardSize }
 
     var body: some View {
         GeometryReader { geo in
@@ -137,6 +136,14 @@ struct BoardCanvas: View {
     }
 }
 
+extension Scenario {
+    /// Board width and height for drawing: at least 1 and finite, so scales stay finite on bad data.
+    var boardSize: CGSize {
+        func clean(_ v: Double) -> Double { v.isFinite ? max(1, v) : 1 }
+        return CGSize(width: clean(width), height: clean(height))
+    }
+}
+
 /// A rounded region around points: their convex hull, filled and stroked with a wide round pen.
 enum Blob {
     static func draw(_ points: [CGPoint], in ctx: inout GraphicsContext, color: Color, padding: CGFloat) {
@@ -179,7 +186,7 @@ struct ZoomableBoard: View {
     var body: some View {
         GeometryReader { geo in
             let z = min(max(zoom * pinch, 1), 4)
-            let w = max(1, scenario.width), h = max(1, scenario.height)
+            let w = scenario.boardSize.width, h = scenario.boardSize.height
             let fit = min(geo.size.width / w, geo.size.height / h)
             ScrollView([.horizontal, .vertical]) {
                 BoardCanvas(scenario: scenario, marks: marks, onTap: onTap, onDrag: onDrag, onDragEnd: onDragEnd,
@@ -210,7 +217,7 @@ struct ZoomableBoard: View {
                 .padding(10)
             }
         }
-        .aspectRatio(max(1, scenario.width) / max(1, scenario.height), contentMode: .fit)
+        .aspectRatio(scenario.boardSize.width / scenario.boardSize.height, contentMode: .fit)
     }
 
     private func zoomButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {

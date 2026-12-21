@@ -3,12 +3,22 @@ import Foundation
 /// Geometry for the disposition views: alliance groups, a matrix order, and a distance layout.
 public extension Scenario {
 
+    /// A player's label in charts and tables. Charts group rows by label, so a short name two players share
+    /// becomes the full name (or the name and id).
+    func label(_ f: Int) -> String {
+        let short = factions[f].shortName
+        if factions.filter({ $0.shortName == short }).count == 1 { return short }
+        return factions.filter({ $0.name == factions[f].name }).count == 1 ? factions[f].name : "\(factions[f].name) (\(factions[f].id))"
+    }
+
     /// The same board with every pair Competitors: classic play, for seeing what dispositions change.
     var withoutDispositions: Scenario { var s = self; s.relations = []; return s }
 
     /// Players joined by chains of Allies ties, in player order. Players with no ally are groups of one.
     func alliances() -> [[String]] {
-        let ids = factions.map(\.id)
+        // Duplicate ids are a validation error; count each once so an invalid board still draws.
+        var seen = Set<String>()
+        let ids = factions.map(\.id).filter { seen.insert($0).inserted }
         var group = Dictionary(ids.map { ($0, $0) }, uniquingKeysWith: { a, _ in a })
         func root(_ x: String) -> String { var x = x; while let p = group[x], p != x { x = p }; return x }
         for r in relations where r.disposition == .allies && group[r.a] != nil && group[r.b] != nil {

@@ -89,8 +89,37 @@ import AIRaceCore
         }
         // The rings render for every player, including neutrals.
         for f in ipo.factions {
-            #expect(ImageRenderer(content: PlayerRings(scenario: ipo, focus: .constant(f.id)).frame(width: 500)).cgImage != nil)
+            #expect(ImageRenderer(content: PlayerRings(geometry: DispositionGeometry(ipo), focus: .constant(f.id)).frame(width: 500)).cgImage != nil)
         }
+    }
+
+    @Test func dispositionViewsSurviveEmptyAndStaleInput() {
+        // A scenario with no players (invalid, but importable) draws every view without crashing.
+        var empty = cash
+        empty.factions = []; empty.relations = []
+        let geo = DispositionGeometry(empty)
+        #expect(ImageRenderer(content: PlayerRings(geometry: geo, focus: .constant("")).frame(width: 400)).cgImage != nil)
+        #expect(ImageRenderer(content: DispositionGraph(geometry: geo).frame(width: 400)).cgImage != nil)
+        #expect(ImageRenderer(content: DispositionMatrix(scenario: empty, width: 400)).cgImage != nil)
+        // A player picked on one scenario that the next one doesn't have falls back to that scenario's first player.
+        let ipo = ScenarioStore.builtIns().first { $0.id == "anthropic-ipo-credit-crunch" }!
+        #expect(DispositionsPanel.focusID("tesla", in: ipo) == "tesla")
+        #expect(DispositionsPanel.focusID("tesla", in: cash) == cash.factions[0].id)
+        #expect(DispositionsPanel.focusID(nil, in: cash) == cash.factions[0].id)
+        #expect(DispositionsPanel.focusID("x", in: empty) == "")
+        // Geometry is built once and reused: same layout as computing it directly.
+        #expect(DispositionGeometry(ipo).layout.map(\.x) == ipo.dispositionLayout().map(\.x))
+    }
+
+    @Test func boardSizeIsAlwaysDrawable() {
+        var s = cash
+        for (w, h) in [(0.0, 0.0), (-5, 10), (.infinity, .nan), (1360, 820)] {
+            s.width = w; s.height = h
+            let b = s.boardSize
+            #expect(b.width >= 1 && b.height >= 1 && b.width.isFinite && b.height.isFinite)
+            #expect(ImageRenderer(content: ZoomableBoard(scenario: s).frame(width: 300, height: 200)).cgImage != nil)
+        }
+        #expect(s.boardSize == CGSize(width: 1360, height: 820))
     }
 
     @Test func comparisonRenders() async throws {

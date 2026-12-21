@@ -24,7 +24,7 @@ The bonuses are classic Risk values. Each scenario can change them in the editor
 
 ## Scenarios
 
-All three use the original 42 territories, their names, and the 83 classic borders, including the Alaska–Kamchatka wrap and the Brazil–North Africa crossing.
+All four use the original 42 territories, their names, and the 83 classic borders, including the Alaska–Kamchatka wrap and the Brazil–North Africa crossing.
 
 1. **Local strength (first draft).** The first board, with armies on a 1 to 5 judgment of strength per square. Its state is after the conversation's edits: Tesla on Peru and Argentina, Waymo on Venezuela, China on Brazil, Musk holding all of Australia, and two Asian squares moved from Google to Anthropic (India 3 and Irkutsk 2). Waymo is its own gray player.
 2. **Cash on hand (16 November 2026).** Armies are scaled to cash with Google at 30. It matches the published board and standings images square for square, and a unit test checks every player's totals against the image.
@@ -34,7 +34,7 @@ All three use the original 42 territories, their names, and the 83 classic borde
 ## Dispositions
 
 Every pair of players is Allies, Partners, Competitors or Enemies. Competitors is the default, so a scenario lists only the exceptions. Edit them per player in the editor. The tracker's Dispositions tab shows them three ways: a distance graph (a stress layout where Allies sit 1 apart, Partners 2.6, Competitors 4.2 and Enemies 6, with each alliance shaded), one player in the middle with everyone else on rings from Allies to Enemies (tap a player in the graph to open it), and a matrix of every pair, lower-left triangle only, with alliances side by side.
-- **Allies:** computer players never attack each other. Anyone may move armies through an ally's land when fortifying, including human players. **(judgment call)** When nothing but allies is left on the board, the alliance breaks down and they fight; otherwise the game would never end.
+- **Allies:** computer players never attack each other. Anyone may move armies through an ally's land when fortifying, including human players. **(judgment call)** When nothing but allies (and neutrals) is left on the board, the alliance breaks down and they fight; otherwise the game would never end.
 - **Partners:** computer players attack each other only when they have no acceptable attack on anyone else.
 - **Competitors:** normal targeting.
 - **Enemies:** computer players weight an enemy target 1.5 times, so they prefer it when the odds are similar but not when they are much worse.

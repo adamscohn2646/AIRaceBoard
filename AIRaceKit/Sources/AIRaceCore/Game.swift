@@ -353,14 +353,18 @@ public struct GameState: Codable, Sendable {
     private func snapshot(round: Int) -> Snapshot {
         let n = scenario.factions.count
         var t = Array(repeating: 0, count: n), a = Array(repeating: 0, count: n)
-        for (o, x) in zip(owner, armies) { t[o] += 1; a[o] += x }
+        // An owner outside the player list only comes from an invalid board; it is left out rather than trapping.
+        for (o, x) in zip(owner, armies) where t.indices.contains(o) { t[o] += 1; a[o] += x }
         let m = board.members.map { ts in ts.first.map { owner[$0] }.flatMap { f in ts.allSatisfy { owner[$0] == f } ? f : nil } ?? -1 }
         return Snapshot(round: round, territories: t, armies: a, monopolies: m)
     }
 
     private mutating func record(_ text: String, as f: Int? = nil) {
-        guard logging else { return }
-        log.append(LogEntry(id: log.count, round: round, faction: f ?? faction, text: "\(scenario.factions[f ?? faction].name) \(text)"))
+        // A board with no players (rejected by validation, but GameState can still be built from one) logs nothing.
+        guard logging, !players.isEmpty || f != nil else { return }
+        let who = f ?? faction
+        guard scenario.factions.indices.contains(who) else { return }
+        log.append(LogEntry(id: log.count, round: round, faction: who, text: "\(scenario.factions[who].name) \(text)"))
     }
 }
 

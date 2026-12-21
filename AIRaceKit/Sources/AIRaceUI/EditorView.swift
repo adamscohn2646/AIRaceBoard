@@ -21,6 +21,8 @@ struct EditorView: View {
     @State private var history: [Scenario] = []
     @State private var lastPush = Date.distantPast
     @State private var undoing = false
+    /// Set by `edit`: the next draft change is a discrete edit, its own undo step.
+    @State private var discrete = false
     #if os(iOS)
     @State private var showInspector = UIDevice.current.userInterfaceIdiom == .pad
     #else
@@ -74,11 +76,17 @@ struct EditorView: View {
         // `checkpoint()` makes the next change start a new one.
         .onChange(of: draft) { old, _ in
             if undoing { undoing = false; return }
-            if Date().timeIntervalSince(lastPush) > 0.6 { history.append(old); if history.count > 200 { history.removeFirst() } }
-            lastPush = Date()
+            if discrete || Date().timeIntervalSince(lastPush) > 0.6 { history.append(old); if history.count > 200 { history.removeFirst() } }
+            // After a discrete edit the next change starts a new step, however soon it comes.
+            lastPush = discrete ? .distantPast : Date()
+            discrete = false
         }
         .onChange(of: tool) { _, _ in linkFrom = nil; checkpoint() }
-        .onChange(of: selected) { _, _ in checkpoint() }
+        // Renaming the selected territory's id moves the selection with it; that is still the same edit, not a new step.
+        .onChange(of: selected) { old, new in
+            let renamed = old.map { draft.territory($0) == nil } == true && new.map { draft.territory($0) != nil } == true
+            if !renamed { checkpoint() }
+        }
         .onChange(of: pane) { _, _ in checkpoint() }
         .onChange(of: dirty, initial: true) { _, d in library.unsavedEdits = d }
         .onDisappear { library.unsavedEdits = false }
@@ -148,8 +156,14 @@ struct EditorView: View {
     /// Ends the current undo group, so the next change is undone on its own.
     private func checkpoint() { lastPush = .distantPast }
 
-    /// A discrete edit (a button or tool tap): always its own undo step.
-    private func edit(_ change: () -> Void) { checkpoint(); change(); checkpoint() }
+    /// A discrete edit (a button or tool tap): always its own undo step, never merged with typing just before or after.
+    /// The undo entry is pushed in `onChange(of: draft)`, which runs after this returns.
+    private func edit(_ change: () -> Void) {
+        let before = draft
+        discrete = true
+        change()
+        if draft == before { discrete = false }
+    }
 
     private func undo() {
         guard let last = history.popLast() else { return }

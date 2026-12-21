@@ -128,10 +128,13 @@ struct SimulationView: View {
 
     private var pngFile: ExportFile? {
         guard let r = shown ?? result else { return nil }
+        // SimulationResults is already a stack of cards: no outer card, just the page behind them.
         let card = VStack(spacing: 16) {
             if let on = result, let off = without { DispositionComparison(on: on, off: off) }
-            Tile { SimulationResults(result: r) }
+            SimulationResults(result: r)
         }
+        .padding()
+        .background(Theme.page)
         return Exporter.png(card, width: 1100).map { ExportFile(data: $0, name: "simulation.png") }
     }
 
@@ -176,9 +179,9 @@ struct DispositionComparison: View {
                 .font(.callout).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             Chart {
                 ForEach(players, id: \.self) { f in
-                    BarMark(x: .value("Win share", on.winShare(f)), y: .value("Player", s.factions[f].shortName))
+                    BarMark(x: .value("Win share", on.winShare(f)), y: .value("Player", s.label(f)))
                         .foregroundStyle(Theme.color(s.factions[f])).position(by: .value("Dispositions", "On"))
-                    BarMark(x: .value("Win share", off.winShare(f)), y: .value("Player", s.factions[f].shortName))
+                    BarMark(x: .value("Win share", off.winShare(f)), y: .value("Player", s.label(f)))
                         .foregroundStyle(Theme.color(s.factions[f]).opacity(0.35)).position(by: .value("Dispositions", "Off"))
                 }
             }
@@ -193,7 +196,7 @@ struct DispositionComparison: View {
                 ForEach(players, id: \.self) { f in
                     let change = (on.winShare(f) - off.winShare(f)) * 100
                     GridRow {
-                        HStack { Dot(color: Theme.color(s.factions[f])); Text(s.factions[f].shortName) }
+                        HStack { Dot(color: Theme.color(s.factions[f])); Text(s.label(f)) }
                         Text(on.winShare(f), format: .percent.precision(.fractionLength(1)))
                         Text(off.winShare(f), format: .percent.precision(.fractionLength(1)))
                         Text(String(format: "%+.1f pts", change))
@@ -212,12 +215,7 @@ struct SimulationResults: View {
     private var s: Scenario { result.scenario }
     private var players: [Int] { result.players.sorted { result.winShare($0) > result.winShare($1) } }
 
-    /// A player's label in charts and tables. Charts group by label, so a short name two players share gets the full name (or id).
-    private func label(_ f: Int) -> String {
-        let fs = s.factions, short = fs[f].shortName
-        if fs.indices.filter({ fs[$0].shortName == short }).count == 1 { return short }
-        return fs.indices.filter({ fs[$0].name == fs[f].name }).count == 1 ? fs[f].name : "\(fs[f].name) (\(fs[f].id))"
-    }
+    private func label(_ f: Int) -> String { s.label(f) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

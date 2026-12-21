@@ -30,7 +30,7 @@ public struct RootView: View {
                         Label("Resume game", systemImage: "play.circle").tag(gameRow)
                     }
                 }
-                Section("Scenarios from the PDF") {
+                Section("Built-in scenarios") {
                     ForEach(library.builtIns) { row($0) }
                 }
                 Section("My scenarios") {

@@ -49,10 +49,11 @@ public enum ComputerPlayer {
 
     // MARK: Heuristics
 
-    /// The factions `f` will fight, by index. Allies are spared until nothing but allies is left to fight.
+    /// The factions `f` will fight, by index. Allies are spared until nothing but allies is left to fight;
+    /// neutrals don't count, since they never need to be beaten.
     static func foes(_ g: GameState, _ f: Int) -> [Bool] {
-        let d = g.board.dispositions[f]
-        let onlyAllies = g.owner.allSatisfy { $0 == f || d[$0] == .allies }
+        let d = g.board.dispositions[f], factions = g.scenario.factions
+        let onlyAllies = g.owner.allSatisfy { $0 == f || d[$0] == .allies || factions[$0].isNeutral }
         return d.indices.map { $0 != f && (onlyAllies || d[$0] != .allies) }
     }
 

@@ -801,3 +801,51 @@ func firstTarget(_ s: Scenario) -> String? {
         #expect(spacex[0] == "\"SpaceX (incl. xAI)\"" || spacex[0] == "SpaceX (incl. xAI)")
     }
 }
+
+@Suite struct SecondReviewRegressions {
+    @Test func gameWithNoPlayersDoesNotCrash() {
+        var s = tiny()
+        s.factions = []; s.relations = []
+        let g = GameState(scenario: s, setup: [], seed: 1, logging: true)
+        #expect(g.isOver && g.log.isEmpty)
+    }
+
+    @Test func alliesFightWhenOnlyNeutralsAreLeft() {
+        // A(red, 50) – B(blue, ally, 1) – C(neutral, 500): nothing but an ally and a neutral, so the alliance breaks.
+        var s = tiny()
+        s.territories = [Territory(id: "a", name: "A", continent: "west", x: 0, y: 0, owner: "red", armies: 50),
+                         Territory(id: "b", name: "B", continent: "west", x: 1, y: 0, owner: "blue", armies: 1),
+                         Territory(id: "c", name: "C", continent: "east", x: 2, y: 0, owner: "grey", armies: 500)]
+        s.links = [Link("a", "b"), Link("b", "c")]
+        s.setDisposition("red", "blue", .allies)
+        #expect(s.validate().isEmpty)
+        var g = GameState(scenario: s, setup: [], seed: 1, logging: false)
+        g.phase = .attack
+        #expect(ComputerPlayer.foes(g, 0) == [false, true, true])
+        #expect(ComputerPlayer.bestAttack(g).map { $0.1 } == 1)
+        // With a third, non-allied player still on the board, the alliance holds.
+        s.factions.append(Faction(id: "green", name: "Green", shortName: "Green", color: "#00ff00"))
+        s.territories.append(Territory(id: "d", name: "D", continent: "east", x: 3, y: 0, owner: "green", armies: 2))
+        s.links.append(Link("c", "d"))
+        g = GameState(scenario: s, setup: [], seed: 1, logging: false)
+        #expect(ComputerPlayer.foes(g, 0) == [false, false, true, true])
+    }
+
+    @Test func duplicateFactionIDsCountOnce() {
+        var s = builtIn("anthropic-ipo-credit-crunch")
+        s.factions.append(s.factions[0])
+        #expect(!s.validate().isEmpty)
+        let order = s.dispositionOrder()
+        #expect(order.count == Set(order).count && order.count == 13)
+    }
+
+    @Test func labelsAreUniqueWhenShortNamesClash() {
+        var s = builtIn("anthropic-ipo-credit-crunch")
+        s.factions[1].shortName = s.factions[0].shortName
+        let labels = s.factions.indices.map(s.label)
+        #expect(Set(labels).count == labels.count)
+        #expect(labels[0] == "Anthropic" && labels[1] == "OpenAI" && labels[2] == "Google")
+        s.factions[1].name = s.factions[0].name
+        #expect(Set(s.factions.indices.map(s.label)).count == s.factions.count)
+    }
+}
